@@ -2,6 +2,7 @@
 import {
   Anchor,
   ArrowRight,
+  BookOpen,
   Castle,
   Check,
   Coins,
@@ -31,9 +32,11 @@ import ColorStudio from "./ui/ColorStudio.vue";
 import GameSelect from "./ui/GameSelect.vue";
 import GameSlider from "./ui/GameSlider.vue";
 import ProvinceSheet from "./ui/ProvinceSheet.vue";
+import WikiModal from "./WikiModal.vue";
 
 const state = shallowRef<State>();
 const auth = ref("");
+const wiki = ref(false);
 async function logout() {
   try {
     const response = await fetch("/api/v1/auth/logout", { method: "POST" });
@@ -279,7 +282,7 @@ const tabs = computed(() =>
 const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !== "terrain"));
 </script>
 <template>
-  <TelegramLogin v-if="auth" :browser="auth === 'login'" />
+  <TelegramLogin v-if="auth" :browser="auth === 'login'" @wiki="wiki = true" />
   <main v-else-if="state && current" :class="{ full }">
     <header v-show="!full">
       <strong v-if="!country"><Crown />Гегемония</strong>
@@ -308,6 +311,15 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
           @boundary="refreshClock"
         />
         <span v-else>День {{ state.tick }}</span>
+        <button
+          type="button"
+          class="wiki-btn"
+          title="Вики по игре"
+          aria-label="Вики по игре"
+          @click="wiki = true"
+        >
+          <BookOpen /><span>Вики</span>
+        </button>
         <button type="button" title="Обновить карту" aria-label="Обновить карту" @click="load()">
           <RefreshCw />
         </button>
@@ -606,4 +618,5 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
     {{ error || "Открываем карту…" }}
     <button type="button" v-if="error" @click="load()">Повторить</button>
   </div>
+  <WikiModal v-if="wiki" @close="wiki = false" />
 </template>

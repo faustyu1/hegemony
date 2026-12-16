@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Crown, Send } from "@lucide/vue";
+import { BookOpen, Crown, Send } from "@lucide/vue";
 
 defineProps<{ browser: boolean }>();
+const emit = defineEmits<{ wiki: [] }>();
 const params = new URLSearchParams(location.search);
 const invite = params.get("join");
 const link = invite
@@ -23,8 +24,13 @@ const link = invite
               : "Войдите, чтобы основать страну или вернуться в свой город."
           }}
         </p>
-        <a :href="link"><Send :size="19" />Войти через Telegram</a>
       </template>
+      <div class="landfall-actions">
+        <a v-if="browser" :href="link"><Send :size="19" />Войти через Telegram</a>
+        <button type="button" class="wiki-link" @click="emit('wiki')">
+          <BookOpen :size="18" />Вики · как играть
+        </button>
+      </div>
     </section>
   </div>
 </template>
@@ -73,6 +79,11 @@ p {
 p[role="alert"] {
   text-shadow: none;
 }
+.landfall-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
 a {
   display: inline-flex;
   align-items: center;
@@ -90,6 +101,23 @@ a {
 a:hover {
   background: #ffdf8a;
 }
+.wiki-link {
+  padding: 15px 20px;
+  border-radius: 8px;
+  border: 1px solid #faf8ef55;
+  background: #0d303cb8;
+  color: var(--paper);
+  font-weight: 600;
+  font-size: 16px;
+  text-shadow: none;
+  transition:
+    background 0.16s,
+    border-color 0.16s;
+}
+.wiki-link:hover {
+  background: #174959e0;
+  border-color: var(--gold);
+}
 @media (max-width: 680px) {
   .landfall {
     align-items: end;
@@ -98,7 +126,8 @@ a:hover {
       linear-gradient(0deg, #0b2f3c 3%, #0b2f3cd4 40%, #0b2f3c1a 80%), url("/api/v1/map.png");
     background-position: 55% 40%;
   }
-  a {
+  a,
+  .wiki-link {
     width: 100%;
     justify-content: center;
   }

@@ -237,6 +237,26 @@ button:not(:disabled):hover {
 .day > button:last-child svg {
   width: 17px;
 }
+.day .wiki-btn {
+  padding: 0 11px;
+  min-height: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: #ffffff14;
+  border: 1px solid #d3efe133;
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
+}
+.day .wiki-btn svg {
+  width: 16px;
+  height: 16px;
+  color: var(--gold);
+}
+.day .wiki-btn:hover {
+  background: #ffffff26;
+}
 .row {
   justify-content: space-between;
   gap: 8px;
@@ -1245,6 +1265,13 @@ button:not(:disabled, :where(.grip)):active {
   .day > button:last-child {
     width: 36px;
     padding: 0;
+  }
+  .day .wiki-btn {
+    width: 36px;
+    padding: 0;
+  }
+  .day .wiki-btn span {
+    display: none;
   }
 }
 @media (max-width: 365px) {
