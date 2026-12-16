@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -156,23 +157,30 @@ func (s *Server) openSession(ctx context.Context, code, verifier string) string 
 		log.Printf("weblogin id_token claims window failed: sub=%q iat=%s now=%s", idToken.Subject, idToken.IssuedAt, now)
 		return ""
 	}
-	var user struct {
-		ID int64 `json:"id"`
+	var claims struct {
+		ID json.RawMessage `json:"id"`
 	}
-	if err := idToken.Claims(&user); err != nil {
+	if err := idToken.Claims(&claims); err != nil {
 		log.Printf("weblogin id_token decode failed: %v", err)
 		return ""
 	}
-	if user.ID <= 0 {
-		if parsed, err := strconv.ParseInt(idToken.Subject, 10, 64); err == nil && parsed > 0 {
-			user.ID = parsed
+	var userID int64
+	if len(claims.ID) > 0 {
+		rawID := strings.Trim(strings.TrimSpace(string(claims.ID)), `"`)
+		if parsed, err := strconv.ParseInt(rawID, 10, 64); err == nil && parsed > 0 {
+			userID = parsed
 		}
 	}
-	if user.ID <= 0 {
+	if userID <= 0 {
+		if parsed, err := strconv.ParseInt(idToken.Subject, 10, 64); err == nil && parsed > 0 {
+			userID = parsed
+		}
+	}
+	if userID <= 0 {
 		log.Printf("weblogin missing numeric user id (sub=%q)", idToken.Subject)
 		return ""
 	}
-	actor, err := s.linkedProfile(ctx, user.ID)
+	actor, err := s.linkedProfile(ctx, userID)
 	if err != nil {
 		log.Printf("weblogin linkedProfile failed: %v", err)
 		return ""
