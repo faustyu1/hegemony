@@ -24,10 +24,19 @@ let observer: ResizeObserver | undefined;
 let dragging = false;
 let lastX = 0;
 let lastY = 0;
+let rafId = 0;
 
-function computeBounds() {
+function scheduleDraw() {
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(() => {
+    rafId = 0;
+    draw();
+  });
+}
+
+function computeBounds(resetCamera = true) {
   const m = props.map;
-  if (!m || !m.provinces.length) return;
+  if (!m?.provinces.length) return;
   minX = Infinity;
   minY = Infinity;
   maxX = -Infinity;
@@ -46,10 +55,13 @@ function computeBounds() {
   maxX += pad;
   maxY += pad;
   if (w > 0 && h > 0) {
+    const prevFit = fitScale;
     fitScale = Math.min(w / Math.max(1, maxX - minX), h / Math.max(1, maxY - minY));
-    scale = fitScale;
-    cx = (minX + maxX) / 2;
-    cy = (minY + maxY) / 2;
+    if (resetCamera || !prevFit) {
+      scale = fitScale;
+      cx = (minX + maxX) / 2;
+      cy = (minY + maxY) / 2;
+    }
   }
 }
 
@@ -180,13 +192,20 @@ function resize() {
   const canvas = el.value;
   if (!canvas) return;
   const rect = canvas.getBoundingClientRect();
+  if (rect.width < 2 || rect.height < 2) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const nextW = Math.round(rect.width * dpr);
+  const nextH = Math.round(rect.height * dpr);
+  const sizeChanged = nextW !== canvas.width || nextH !== canvas.height;
   w = rect.width;
   h = rect.height;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.width = Math.max(1, Math.round(w * dpr));
-  canvas.height = Math.max(1, Math.round(h * dpr));
-  computeBounds();
-  draw();
+  if (sizeChanged) {
+    const first = canvas.width <= 1 || canvas.height <= 1;
+    canvas.width = nextW;
+    canvas.height = nextH;
+    computeBounds(first);
+    draw();
+  }
 }
 
 function zoom(factor: number) {
@@ -229,8 +248,8 @@ function onPointerUp() {
 watch(
   () => [props.map, props.waterMode],
   () => {
-    computeBounds();
-    draw();
+    computeBounds(true);
+    scheduleDraw();
   },
 );
 
@@ -243,6 +262,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (rafId) cancelAnimationFrame(rafId);
   observer?.disconnect();
 });
 </script>
@@ -256,7 +276,7 @@ onUnmounted(() => {
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
     />
-    <div v-if="loading" class="preview-busy">Генерация карты…</div>
+    <div v-if="loading" class="preview-busy">Обновляем…</div>
     <div class="preview-controls">
       <button type="button" title="Приблизить" @click="zoom(1.3)"><Plus :size="16" /></button>
       <button type="button" title="Отдалить" @click="zoom(1 / 1.3)"><Minus :size="16" /></button>
@@ -295,13 +315,15 @@ canvas:active {
 }
 .preview-busy {
   position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: rgba(13, 48, 60, 0.45);
+  top: 12px;
+  left: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(16, 52, 67, 0.86);
   color: var(--paper);
-  font-weight: 600;
-  backdrop-filter: blur(2px);
+  font-size: 12px;
+  font-weight: 500;
+  pointer-events: none;
 }
 .preview-controls {
   position: absolute;

@@ -17,7 +17,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/mymmrac/telego"
-	tu "github.com/mymmrac/telego/telegoutil"
 )
 
 // https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
@@ -141,43 +140,42 @@ func (s *Server) botCommand(ctx context.Context, bot messenger, base string, cha
 		return nil
 	}
 	action, _, _ := strings.Cut(words[0], "@")
+	if action != "/start" {
+		return nil
+	}
 	dest := telego.ChatID{ID: chat}
-	switch action {
-	case "/start":
-		entry, err := url.Parse(base)
-		if err != nil {
-			return err
-		}
-		if len(words) == 2 && strings.HasPrefix(words[1], "join_") && len(words[1]) == 37 && chat > 0 {
-			query := entry.Query()
-			query.Set("join", words[1][5:])
-			entry.RawQuery = query.Encode()
-		}
-		button := telego.InlineKeyboardButton{Text: "Открыть карту и управление"}
-		if chat > 0 {
-			button.WebApp = &telego.WebAppInfo{URL: entry.String()}
-		} else {
-			button.URL = "https://t.me/" + s.BotName + "?startapp"
-		}
-		_, err = bot.SendMessage(ctx, &telego.SendMessageParams{ChatID: dest, Text: "Гегемония · /map — карта мира, /top — рейтинг", ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{{button}}}})
-		return err
-	case "/top", "/map":
-		top, err := s.topText(ctx, action == "/map")
-		if err != nil {
-			return err
-		}
-		if action == "/top" {
-			_, err = bot.SendMessage(ctx, &telego.SendMessageParams{ChatID: dest, Text: top})
-			return err
-		}
-		data, err := s.publicMap(ctx, true)
-		if err != nil {
-			return err
-		}
-		_, err = bot.SendPhoto(ctx, &telego.SendPhotoParams{ChatID: dest, Photo: tu.FileFromBytes(data, "hegemony.png"), Caption: top})
+	entry, err := url.Parse(base)
+	if err != nil {
 		return err
 	}
-	return nil
+	if len(words) == 2 && chat > 0 {
+		query := entry.Query()
+		switch {
+		case strings.HasPrefix(words[1], "room_") && validRoomCode.MatchString(strings.ToLower(words[1][5:])):
+			query.Set("room", strings.ToLower(words[1][5:]))
+		case strings.HasPrefix(words[1], "join_") && len(words[1]) == 37:
+			query.Set("join", words[1][5:])
+		}
+		entry.RawQuery = query.Encode()
+	}
+	var rows [][]telego.InlineKeyboardButton
+	if chat > 0 {
+		rows = [][]telego.InlineKeyboardButton{
+			{{Text: "Открыть Гегемонию", WebApp: &telego.WebAppInfo{URL: entry.String()}}},
+			{{Text: "Открыть в браузере", URL: entry.String()}},
+		}
+	} else {
+		rows = [][]telego.InlineKeyboardButton{
+			{{Text: "Открыть в Telegram", URL: "https://t.me/" + s.BotName + "?startapp"}},
+			{{Text: "Открыть в браузере", URL: entry.String()}},
+		}
+	}
+	_, err = bot.SendMessage(ctx, &telego.SendMessageParams{
+		ChatID:      dest,
+		Text:        "Гегемония — создавайте комнаты, настраивайте карту мира и ведите державу к победе.",
+		ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: rows},
+	})
+	return err
 }
 
 func (s *Server) deliverInRoom(ctx context.Context, bot messenger, publicChat int64, prefix string) (bool, error) {
@@ -270,6 +268,9 @@ func (s *Server) StartBot(ctx context.Context, base, publicChat string) error {
 		return errors.New("bot identity unavailable")
 	}
 	s.BotName = me.Username
+	_ = bot.SetMyCommands(ctx, &telego.SetMyCommandsParams{
+		Commands: []telego.BotCommand{{Command: "start", Description: "Открыть Гегемонию"}},
+	})
 	go func() {
 		params := &telego.GetUpdatesParams{Timeout: 20, AllowedUpdates: []string{"message"}}
 		for ctx.Err() == nil {

@@ -265,12 +265,18 @@ function resize() {
   const a = el.value;
   if (!a) return;
   const initial = !w;
-  w = a.clientWidth;
-  h = a.clientHeight;
-  if (!w || !h) return;
-  const ratio = Math.min(window.devicePixelRatio, Math.sqrt(12000000 / (w * h)));
-  a.width = Math.round(w * ratio);
-  a.height = Math.round(h * ratio);
+  const nextClientW = a.clientWidth;
+  const nextClientH = a.clientHeight;
+  if (!nextClientW || !nextClientH) return;
+  w = nextClientW;
+  h = nextClientH;
+  const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(12000000 / (w * h)));
+  const nextW = Math.round(w * ratio);
+  const nextH = Math.round(h * ratio);
+  if (a.width !== nextW || a.height !== nextH) {
+    a.width = nextW;
+    a.height = nextH;
+  }
   base = Math.max(0.68, Math.min(w / 1260, h / 900));
   fit = Math.min(w / map.width, h / map.height) * 0.95;
   if (initial) {
@@ -285,7 +291,7 @@ function resize() {
     }
   }
   if (overview) scale = fit;
-  redraw();
+  draw();
 }
 const points = new Map<number, { x: number; y: number }>();
 let moved = 0;

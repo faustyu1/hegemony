@@ -39,12 +39,12 @@ func TestBotAndNotifications(t *testing.T) {
 	ctx := t.Context()
 	a.do(t, "countries", aFound, 200)
 	bot := &fakeBot{}
-	for _, cmd := range []string{"/top", "/map", "/start join_0123456789abcdef0123456789abcdef"} {
+	for _, cmd := range []string{"/start", "/start join_0123456789abcdef0123456789abcdef", "/map"} {
 		if err := s.botCommand(ctx, bot, "https://example.test/", 55, cmd); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(bot.messages) != 2 || len(bot.photos) != 1 || !strings.Contains(bot.photos[0].Caption, "Север") || bot.messages[1].ReplyMarkup == nil {
+	if len(bot.messages) != 2 || len(bot.photos) != 0 || bot.messages[1].ReplyMarkup == nil {
 		t.Fatal("bot response")
 	}
 	public := a.must(t, "GET", "map", "", "", 200)
