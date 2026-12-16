@@ -258,6 +258,10 @@ onMounted(() => {
     observer = new ResizeObserver(resize);
     observer.observe(el.value);
     resize();
+    if (props.map?.provinces.length) {
+      computeBounds(true);
+      draw();
+    }
   }
 });
 

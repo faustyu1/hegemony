@@ -286,6 +286,26 @@ export function exportRoomSaveUrl(code: string): string {
   return `/api/v1/rooms/${encodeURIComponent(code)}/export`;
 }
 
+export async function downloadRoomSave(code: string): Promise<void> {
+  const res = await fetch(exportRoomSaveUrl(code), { headers: adminHeaders() });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ message: `Ошибка экспорта (${res.status}).` }));
+    throw new Error(err.message || `Ошибка экспорта (${res.status}).`);
+  }
+  const blob = await res.blob();
+  const disp = res.headers.get("Content-Disposition") ?? "";
+  const match = disp.match(/filename="([^"]+)"/);
+  const filename = match?.[1] ?? `hegemony-${code}.hegemony.json`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
 export async function importRoomSave(rawJson: string): Promise<{
   ok: boolean;
   code: string;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { BookOpen, Crown, Send, Users } from "@lucide/vue";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import {
   fetchRoomPreview,
   fetchShowcaseMaps,
@@ -20,6 +20,7 @@ const roomCode = initialRoomCode();
 const roomPreview = ref<RoomSummary>();
 const showcase = ref<ShowcaseMapItem[]>([]);
 const activeIdx = ref(0);
+let cycleTimer = 0;
 
 const activeMap = computed(() => showcase.value[activeIdx.value]);
 
@@ -41,6 +42,11 @@ onMounted(async () => {
   fetchShowcaseMaps()
     .then((res) => {
       showcase.value = res.items;
+      if (res.items.length > 1) {
+        cycleTimer = window.setInterval(() => {
+          activeIdx.value = (activeIdx.value + 1) % showcase.value.length;
+        }, 6000);
+      }
     })
     .catch(() => {});
   if (!roomCode) return;
@@ -49,6 +55,10 @@ onMounted(async () => {
   } catch {
     // Ignore missing room on login screen
   }
+});
+
+onUnmounted(() => {
+  clearInterval(cycleTimer);
 });
 </script>
 <template>
@@ -93,19 +103,6 @@ onMounted(async () => {
           <BookOpen :size="18" />Вики · как играть
         </button>
       </div>
-
-      <div v-if="showcase.length > 1" class="map-switcher">
-        <button
-          v-for="(item, idx) in showcase"
-          :key="item.id"
-          type="button"
-          class="map-pill"
-          :aria-pressed="activeIdx === idx"
-          @click="activeIdx = idx"
-        >
-          {{ item.label }}
-        </button>
-      </div>
     </section>
   </div>
 </template>
@@ -126,12 +123,15 @@ onMounted(async () => {
   z-index: 0;
   pointer-events: none;
 }
-.hero-map-bg :deep(.preview-wrap) {
+.hero-map-bg :deep(.preview-stage) {
   height: 100%;
+  min-height: 100%;
   border-radius: 0;
   border: none;
 }
-.hero-map-bg :deep(.preview-tools) {
+.hero-map-bg :deep(.preview-controls),
+.hero-map-bg :deep(.preview-legend),
+.hero-map-bg :deep(.preview-busy) {
   display: none;
 }
 .hero-scrim {
@@ -246,35 +246,6 @@ a:hover {
   background: #174959e0;
   border-color: var(--gold);
 }
-.map-switcher {
-  margin-top: 28px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.map-pill {
-  min-height: 32px;
-  padding: 4px 12px;
-  border-radius: 6px;
-  border: 1px solid rgba(250, 248, 239, 0.28);
-  background: rgba(11, 44, 56, 0.72);
-  color: rgba(250, 248, 239, 0.86);
-  font-size: 13px;
-  font-weight: 500;
-  text-shadow: none;
-  transition:
-    background 0.15s,
-    border-color 0.15s,
-    color 0.15s;
-}
-.map-pill:hover {
-  border-color: var(--gold);
-}
-.map-pill[aria-pressed="true"] {
-  background: rgba(244, 201, 104, 0.2);
-  border-color: var(--gold);
-  color: var(--gold);
-}
 @media (max-width: 680px) {
   .landfall {
     align-items: end;
@@ -287,9 +258,6 @@ a:hover {
   .wiki-link {
     width: 100%;
     justify-content: center;
-  }
-  .map-switcher {
-    margin-top: 20px;
   }
 }
 </style>

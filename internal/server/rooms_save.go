@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"runtime"
 	"strings"
@@ -275,7 +276,10 @@ func (s *Server) handleRoomExport(w http.ResponseWriter, r *http.Request) {
 		&save.Room.NightPause, &cfgBytes, &statsBytes, &geoBytes,
 	)
 	if err != nil {
-		http.Error(w, "export failed", 500)
+		log.Printf("export room %s metadata: %v", code, err)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(500)
+		_ = json.NewEncoder(w).Encode(problem{"export_failed", "Не удалось выгрузить метаданные комнаты.", 500})
 		return
 	}
 	_ = json.Unmarshal(cfgBytes, &save.Room.MapConfig)
@@ -411,7 +415,10 @@ func (s *Server) handleRoomExport(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 		if err != nil {
-			http.Error(w, "world export failed", 500)
+			log.Printf("export room %s world: %v", code, err)
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.WriteHeader(500)
+			_ = json.NewEncoder(w).Encode(problem{"export_failed", "Не удалось выгрузить состояние мира.", 500})
 			return
 		}
 		save.World = wd

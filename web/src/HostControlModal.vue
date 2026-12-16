@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Download, FastForward, Flag, Pause, Play, Shield, X } from "@lucide/vue";
 import { computed, ref } from "vue";
-import { exportRoomSaveUrl, hostAction, type State } from "./api";
+import { downloadRoomSave, hostAction, type State } from "./api";
 
 const props = defineProps<{
   code: string;
@@ -100,6 +100,20 @@ function adjustCountry() {
     "Ресурсы страны обновлены",
   );
 }
+
+async function exportSave() {
+  busy.value = true;
+  error.value = "";
+  info.value = "";
+  try {
+    await downloadRoomSave(props.code);
+    info.value = "Файл сохранения скачан";
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось скачать сохранение.";
+  } finally {
+    busy.value = false;
+  }
+}
 </script>
 <template>
   <div
@@ -161,9 +175,9 @@ function adjustCountry() {
         <section class="block">
           <h3>Сохранение партии</h3>
           <div class="btn-row">
-            <a :href="exportRoomSaveUrl(code)" class="btn secondary save-link">
+            <button type="button" class="btn secondary save-link" :disabled="busy" @click="exportSave">
               <Download :size="16" /> Скачать сохранение (.hegemony.json)
-            </a>
+            </button>
           </div>
           <p class="hint">
             Портативный файл с картой, странами и текущим днём. Его можно загрузить обратно в лобби

@@ -23,7 +23,7 @@ import {
 import { computed, onMounted, ref } from "vue";
 import {
   deleteRoom,
-  exportRoomSaveUrl,
+  downloadRoomSave,
   fetchAdminRooms,
   fetchRoomPreview,
   fetchRooms,
@@ -113,6 +113,15 @@ async function adminDelete(code: string, name: string) {
     await Promise.all([openAdmin(), load()]);
   } catch (e) {
     error.value = e instanceof Error ? e.message : "Не удалось удалить комнату.";
+  }
+}
+
+async function adminExport(code: string) {
+  error.value = "";
+  try {
+    await downloadRoomSave(code);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось скачать сохранение.";
   }
 }
 
@@ -524,14 +533,15 @@ onMounted(async () => {
                 </div>
               </div>
               <div class="admin-row-actions">
-                <a
-                  :href="exportRoomSaveUrl(r.code)"
+                <button
+                  type="button"
                   class="admin-icon-link"
                   title="Скачать сохранение (.hegemony.json)"
                   aria-label="Скачать сохранение"
+                  @click="adminExport(r.code)"
                 >
                   <Download :size="15" />
-                </a>
+                </button>
                 <a
                   v-if="r.status !== 'lobby'"
                   :href="`/admin?room=${encodeURIComponent(r.code)}`"
