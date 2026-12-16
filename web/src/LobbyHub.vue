@@ -10,10 +10,15 @@ import {
   LogOut,
   Plus,
   RefreshCw,
+  Shield,
+  Trash2,
   Users,
+  X,
 } from "@lucide/vue";
 import { computed, onMounted, ref } from "vue";
 import {
+  deleteRoom,
+  fetchAdminRooms,
   fetchRoomPreview,
   fetchRooms,
   formatTickInterval,
@@ -43,6 +48,34 @@ const error = ref("");
 const joinInput = ref("");
 const invitePreview = ref<RoomSummary>();
 const joining = ref(false);
+const adminOpen = ref(false);
+const adminLoading = ref(false);
+const adminPlayers = ref(0);
+const adminRooms = ref<RoomSummary[]>([]);
+
+async function openAdmin() {
+  adminOpen.value = true;
+  adminLoading.value = true;
+  try {
+    const data = await fetchAdminRooms();
+    adminPlayers.value = data.totalPlayers;
+    adminRooms.value = data.rooms;
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось загрузить админку.";
+  } finally {
+    adminLoading.value = false;
+  }
+}
+
+async function adminDelete(code: string, name: string) {
+  if (!confirm(`Удалить комнату «${name}»?`)) return;
+  try {
+    await deleteRoom(code);
+    await Promise.all([openAdmin(), load()]);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось удалить комнату.";
+  }
+}
 
 const waterLabels: Record<string, string> = {
   landlocked: "Без моря",
@@ -146,6 +179,9 @@ onMounted(async () => {
       </div>
       <div class="hub-right">
         <span class="player-pill">{{ me.displayName }}</span>
+        <button v-if="me.isAdmin" type="button" class="ghost-btn admin-trigger" @click="openAdmin">
+          <Shield :size="16" /> Админка
+        </button>
         <button type="button" class="ghost-btn" @click="emit('wiki')">
           <BookOpen :size="16" /> Вики
         </button>
@@ -306,6 +342,76 @@ onMounted(async () => {
           </article>
         </div>
       </section>
+    </div>
+
+    <div
+      v-if="adminOpen"
+      class="admin-backdrop"
+      role="dialog"
+      aria-modal="true"
+      @click.self="adminOpen = false"
+      @keydown.esc="adminOpen = false"
+    >
+      <div class="admin-modal">
+        <div class="admin-head">
+          <div class="admin-title">
+            <Shield :size="20" class="brand-icon" />
+            <div>
+              <h2>Глобальная админка</h2>
+              <p>Игроков: {{ adminPlayers }} · Комнат: {{ adminRooms.length }}</p>
+            </div>
+          </div>
+          <button type="button" class="admin-close" aria-label="Закрыть" @click="adminOpen = false">
+            <X :size="18" />
+          </button>
+        </div>
+        <div class="admin-body">
+          <p v-if="adminLoading" class="empty">Загрузка всех комнат…</p>
+          <p v-else-if="!adminRooms.length" class="empty">Комнат на сервере пока нет.</p>
+          <ul v-else class="admin-list">
+            <li v-for="r in adminRooms" :key="r.code">
+              <div class="admin-row-info">
+                <strong>{{ r.name }}</strong>
+                <div class="meta-row">
+                  <span class="status-badge" :class="r.status">
+                    {{
+                      r.status === "lobby"
+                        ? "Ожидание"
+                        : r.status === "running"
+                          ? `День ${r.tick}`
+                          : "Завершена"
+                    }}
+                  </span>
+                  <span>{{ r.visibility === "private" ? "Приватная" : "Публичная" }}</span>
+                  <span>Хост: {{ r.hostName }}</span>
+                  <span>{{ r.playersCount }}/{{ r.maxPlayers }}</span>
+                  <span>{{ r.mapConfig.provinces }} пров.</span>
+                </div>
+              </div>
+              <div class="admin-row-actions">
+                <button
+                  type="button"
+                  class="open-btn"
+                  @click="
+                    adminOpen = false;
+                    emit('openRoom', { code: r.code, status: r.status });
+                  "
+                >
+                  Войти
+                </button>
+                <button
+                  type="button"
+                  class="admin-del-btn"
+                  title="Удалить комнату"
+                  @click="adminDelete(r.code, r.name)"
+                >
+                  <Trash2 :size="16" />
+                </button>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -611,6 +717,111 @@ onMounted(async () => {
   border-radius: 8px;
   background: #f9e2df;
   color: #8f261b;
+}
+.admin-trigger {
+  border-color: rgba(244, 201, 104, 0.5) !important;
+  color: var(--gold) !important;
+}
+.admin-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(8, 30, 39, 0.72);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.admin-modal {
+  width: min(720px, 100%);
+  max-height: 88dvh;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 12px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.admin-head {
+  background: var(--ink);
+  color: var(--paper);
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.admin-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.admin-title h2 {
+  margin: 0;
+  font: 600 18px / 1.2 var(--serif);
+}
+.admin-title p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: rgba(250, 248, 239, 0.78);
+}
+.admin-close {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--paper);
+}
+.admin-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+}
+.admin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.admin-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: #fffdf7;
+  border: 1px solid var(--line);
+}
+.admin-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.admin-row-info strong {
+  font: 600 16px / 1.25 var(--serif);
+}
+.admin-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-row-actions .open-btn {
+  margin-top: 0;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 12px;
+}
+.admin-del-btn {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid #e2b4ae;
+  background: #fdf2f0;
+  color: #9e3223;
 }
 @media (max-width: 640px) {
   .player-pill {

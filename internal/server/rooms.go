@@ -862,6 +862,58 @@ func (s *Server) handleRoomStart(w http.ResponseWriter, r *http.Request) (any, e
 	return map[string]any{"ok": true, "code": code, "status": "running"}, nil
 }
 
+func (s *Server) handleAdminRooms(w http.ResponseWriter, r *http.Request) (any, error) {
+	actor, err := s.profile(w, r, true)
+	if err != nil {
+		return nil, err
+	}
+	if !s.isGlobalAdmin(r.Context(), actor) {
+		return nil, forbidden
+	}
+	ctx := r.Context()
+	var totalPlayers int
+	_ = s.Pool.QueryRow(ctx, "SELECT count(*)::int FROM public.profiles").Scan(&totalPlayers)
+	rows, err := s.Pool.Query(ctx, `
+		SELECT r.id, r.code, r.name, r.visibility, r.status, r.host_actor,
+			coalesce(p.display_name, ''),
+			(SELECT count(*)::int FROM public.room_members rm WHERE rm.room_id = r.id),
+			r.max_players, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
+			r.tick, r.revision, r.map_config, r.map_stats,
+			EXISTS(SELECT 1 FROM public.room_members rm WHERE rm.room_id = r.id AND rm.actor = $1),
+			r.created_at
+		FROM public.rooms r
+		LEFT JOIN public.profiles p ON p.id = r.host_actor
+		ORDER BY CASE r.status WHEN 'running' THEN 0 WHEN 'lobby' THEN 1 ELSE 2 END, r.created_at DESC
+		LIMIT 200`, actor)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	rooms := []roomSummary{}
+	for rows.Next() {
+		var item roomSummary
+		var hostName string
+		var cfgBytes, statsBytes []byte
+		if err := rows.Scan(
+			&item.ID, &item.Code, &item.Name, &item.Visibility, &item.Status, &item.HostActor,
+			&hostName, &item.PlayersCount, &item.MaxPlayers, &item.AllowLateJoin,
+			&item.SeasonDays, &item.TickIntervalMinutes, &item.NightPause,
+			&item.Tick, &item.Revision, &cfgBytes, &statsBytes, &item.IsMember, &item.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		item.HostName = actorLabel(item.HostActor, hostName)
+		item.IsHost = item.HostActor == actor
+		_ = json.Unmarshal(cfgBytes, &item.MapConfig)
+		_ = json.Unmarshal(statsBytes, &item.MapStats)
+		rooms = append(rooms, item)
+	}
+	return map[string]any{
+		"totalPlayers": totalPlayers,
+		"rooms":        rooms,
+	}, rows.Err()
+}
+
 func (s *Server) handleRoomDelete(w http.ResponseWriter, r *http.Request) (any, error) {
 	actor, err := s.profile(w, r, true)
 	if err != nil {
@@ -869,6 +921,7 @@ func (s *Server) handleRoomDelete(w http.ResponseWriter, r *http.Request) (any, 
 	}
 	code := strings.ToLower(strings.TrimSpace(r.PathValue("code")))
 	ctx := r.Context()
+	isAdmin := s.isGlobalAdmin(ctx, actor)
 	var roomID int64
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var status string
@@ -880,7 +933,7 @@ func (s *Server) handleRoomDelete(w http.ResponseWriter, r *http.Request) (any, 
 			}
 			return err
 		}
-		if host != actor {
+		if host != actor && !isAdmin {
 			return forbidden
 		}
 		if schemaName != nil && *schemaName != "" {

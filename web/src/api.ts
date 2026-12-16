@@ -146,6 +146,7 @@ function scopedPath(path: string): string {
   if (!activeRoom) return path;
   if (
     path.startsWith("/rooms") ||
+    path.startsWith("/admin/rooms") ||
     path.startsWith("/maps/") ||
     path === "/me" ||
     path.startsWith("/auth/")
@@ -242,6 +243,13 @@ export class AuthRequired extends Error {}
 
 export async function fetchMe(): Promise<MeProfile> {
   return request<MeProfile>("/me");
+}
+
+export async function fetchAdminRooms(): Promise<{
+  totalPlayers: number;
+  rooms: RoomSummary[];
+}> {
+  return request("/admin/rooms");
 }
 
 export async function fetchRooms(): Promise<{
