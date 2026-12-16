@@ -2,11 +2,15 @@ package server
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -130,8 +134,44 @@ const saveFormatV1 = "hegemony-save/v1"
 type roomSaveFile struct {
 	Format     string         `json:"format"`
 	ExportedAt time.Time      `json:"exportedAt"`
+	Signature  string         `json:"signature,omitempty"`
 	Room       roomSaveMeta   `json:"room"`
 	World      *worldSaveData `json:"world,omitempty"`
+}
+
+func (s *Server) saveSigningKey() []byte {
+	if custom := os.Getenv("SAVE_SIGNING_SECRET"); custom != "" {
+		sum := sha256.Sum256([]byte("hegemony-save-v1:" + custom))
+		return sum[:]
+	}
+	sum := sha256.Sum256([]byte("hegemony-save-v1:" + os.Getenv("POSTGRES_PASSWORD") + ":" + s.BotToken))
+	return sum[:]
+}
+
+func (s *Server) computeSaveSignature(save roomSaveFile) ([]byte, error) {
+	save.Signature = ""
+	payload, err := json.Marshal(save)
+	if err != nil {
+		return nil, err
+	}
+	mac := hmac.New(sha256.New, s.saveSigningKey())
+	_, _ = mac.Write(payload)
+	return mac.Sum(nil), nil
+}
+
+func (s *Server) verifySaveSignature(save roomSaveFile) bool {
+	if save.Signature == "" {
+		return false
+	}
+	got, err := hex.DecodeString(strings.TrimSpace(save.Signature))
+	if err != nil {
+		return false
+	}
+	want, err := s.computeSaveSignature(save)
+	if err != nil {
+		return false
+	}
+	return hmac.Equal(got, want)
 }
 
 type roomSaveMeta struct {
@@ -435,6 +475,16 @@ func (s *Server) handleRoomExport(w http.ResponseWriter, r *http.Request) {
 		save.World = wd
 	}
 
+	sig, err := s.computeSaveSignature(save)
+	if err != nil {
+		log.Printf("export room %s sign: %v", code, err)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(500)
+		_ = json.NewEncoder(w).Encode(problem{"export_failed", "Не удалось подписать файл сохранения.", 500})
+		return
+	}
+	save.Signature = hex.EncodeToString(sig)
+
 	filename := fmt.Sprintf("hegemony-%s-day-%d.hegemony.json", code, tickForFile)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Disposition", "attachment; filename=\""+filename+"\"")
@@ -459,6 +509,9 @@ func (s *Server) handleRoomImport(w http.ResponseWriter, r *http.Request) (any, 
 	}
 	if save.Format != saveFormatV1 {
 		return nil, problem{"invalid_save", "Неподдерживаемый формат файла сохранения.", 400}
+	}
+	if !s.verifySaveSignature(save) {
+		return nil, problem{"invalid_signature", "Подпись файла сохранения недействительна — файл был изменён или повреждён.", 400}
 	}
 	if len(save.Room.Map.Provinces) < 24 || len(save.Room.Map.Provinces) > 560 {
 		return nil, problem{"invalid_save", "В сохранении повреждены данные карты.", 400}
