@@ -371,6 +371,7 @@ async function submit() {
   align-items: start;
 }
 .creator-form {
+  margin-top: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -415,6 +416,8 @@ async function submit() {
 input[type="text"],
 input[type="number"] {
   padding: 8px 12px;
+  min-height: 40px;
+  margin-top: 0;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: var(--paper);

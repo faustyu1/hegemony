@@ -437,6 +437,7 @@ onMounted(async () => {
   flex: 1;
   min-width: 240px;
   height: 44px;
+  margin-top: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -452,7 +453,9 @@ onMounted(async () => {
 .code-form input {
   flex: 1;
   height: 100%;
+  min-height: 0;
   padding: 0;
+  margin: 0;
   border: none;
   background: transparent;
   color: var(--ink);

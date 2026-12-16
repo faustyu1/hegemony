@@ -173,13 +173,33 @@ p {
   line-height: 1.48;
   color: #506460;
 }
-input {
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
   border-radius: 9px;
   border: 1px solid #b9c3b4;
   background: #fffffa;
   padding: 12px;
   width: 100%;
   min-height: 46px;
+}
+input[type="checkbox"],
+input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+input[type="range"] {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--ink);
+  cursor: pointer;
 }
 .loading {
   display: grid;
@@ -343,7 +363,7 @@ legend {
   font-weight: 550;
   font-size: 14px;
 }
-label input {
+label input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
   font-size: 16px;
   font-weight: 400;
   margin-top: 8px;
