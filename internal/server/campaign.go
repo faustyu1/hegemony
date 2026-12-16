@@ -19,7 +19,7 @@ import (
 var campaignRoutes = map[string]string{
 	"GET /ranking": "ranking", "GET /country/council": "council", "GET /diplomacy": "diplomacy", "GET /market/contracts": "contracts",
 	"POST /country/invites": "invite", "POST /country/invites/revoke": "revoke", "POST /country/join": "join", "POST /country/recruiting": "recruiting", "POST /applications": "apply", "POST /applications/{id}/decision": "review", "POST /members/{id}/role": "assign", "POST /country/membership": "membership",
-	"POST /country/messages": "message", "POST /country/messages/{id}/vote": "vote",
+	"POST /country/messages": "message", "POST /country/messages/{id}/vote": "vote", "POST /country/citizen-action": "citizenAction",
 	"POST /ruins/{id}/restore": "restore", "POST /country/capital": "capital", "POST /country/focus": "focus", "POST /buildings/{id}/demolish": "demolish", "POST /bridges": "bridge", "POST /colonies": "colony", "POST /provinces/{id}/recruit": "recruit",
 	"POST /orders": "march", "POST /strikes": "strike", "POST /resistance": "revolt",
 	"POST /alliances": "alliance", "POST /alliance/invitations": "ally", "POST /alliance/invitations/{id}/decision": "reviewAlly", "POST /alliance/members": "removeAlly", "POST /alliance/deposits": "deposit",
@@ -79,6 +79,8 @@ func (g turn) command() error {
 	switch g.cmd.Action {
 	case "invite", "revoke", "join", "recruiting", "apply", "review", "assign", "membership", "message", "vote":
 		err = g.social()
+	case "citizenAction":
+		err = g.citizenAction()
 	case "restore":
 		err = g.restore()
 	case "capital", "focus", "demolish", "bridge", "colony", "recruit":
@@ -491,6 +493,51 @@ func ranking(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{"countries": countries, "alliances": alliances, "final": false}, nil
+}
+
+func (g turn) citizenAction() error {
+	if g.id == 0 {
+		return forbidden
+	}
+	var in struct {
+		Kind string
+	}
+	if !decode(g.cmd.Body, &in) || (in.Kind != "work" && in.Kind != "festival" && in.Kind != "mobilize") {
+		return invalid
+	}
+	if err := g.require("UPDATE members SET last_action_tick=$2 WHERE tg_id=$1 AND country_id=$3 AND last_action_tick<$2", g.cmd.Actor, g.out.Tick, g.id); err != nil {
+		return conflict("Личное действие уже использовано в этот игровой день.")
+	}
+	switch in.Kind {
+	case "work":
+		if err := change(g.ctx, g.tx, g.id, 2000, 500, 0); err != nil {
+			return err
+		}
+		if err := g.exec("UPDATE countries SET happiness=least(10000,happiness+100) WHERE id=$1", g.id); err != nil {
+			return err
+		}
+		if err := g.exec("INSERT INTO events(kind,source,gold,food) VALUES('citizen_action',$1,2000,500)", g.id); err != nil {
+			return err
+		}
+		return g.note(g.id, "Субботник гражданина: +20 золота, +5 еды и +1% счастья.")
+	case "festival":
+		if err := g.exec("UPDATE countries SET happiness=least(10000,happiness+300) WHERE id=$1", g.id); err != nil {
+			return err
+		}
+		return g.note(g.id, "Народный праздник: счастье страны выросло на +3%.")
+	default:
+		tag, err := g.tx.Exec(g.ctx, `UPDATE recruits SET progress=progress+100 WHERE ctid=(SELECT ctid FROM recruits WHERE country_id=$1 ORDER BY province,unit LIMIT 1)`, g.id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 1 {
+			return g.note(g.id, "Ополчение: очередь найма ускорена (+100 прогресса).")
+		}
+		if err := g.exec("UPDATE countries SET happiness=least(10000,happiness+200) WHERE id=$1", g.id); err != nil {
+			return err
+		}
+		return g.note(g.id, "Смотр ополчения: очереди найма нет, счастье выросло на +2%.")
+	}
 }
 
 func (g turn) finishSeason() error {

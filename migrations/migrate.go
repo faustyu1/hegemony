@@ -37,6 +37,9 @@ var rules string
 //go:embed 010_decline.sql
 var decline string
 
+//go:embed 011_gameplay_v2.sql
+var gameplayV2 string
+
 func Init(ctx context.Context, p *pgxpool.Pool) (world.Map, error) {
 	var m world.Map
 	err := pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
@@ -88,7 +91,7 @@ func Init(ctx context.Context, p *pgxpool.Pool) (world.Map, error) {
 				return err
 			}
 		}
-		for index, script := range []string{admin, revision, clock, campaign, rules, decline} {
+		for index, script := range []string{admin, revision, clock, campaign, rules, decline, gameplayV2} {
 			tag, err = tx.Exec(ctx, "INSERT INTO schema_versions VALUES($1) ON CONFLICT DO NOTHING", index+5)
 			if err != nil {
 				return err

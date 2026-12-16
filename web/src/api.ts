@@ -1,7 +1,15 @@
 import type { components } from "./schema";
 export type Model = components["schemas"];
 export type Province = Model["Province"];
-export type State = Model["State"];
+export type State = Model["State"] & {
+  seasonEndTick?: number;
+  canCitizenAction?: boolean;
+  worldNews?: { id: number; tick: number; body: string }[];
+};
+export type MarketList = Model["OrderList"] & {
+  items: (Model["OrderList"]["items"][number] & { unitPrice?: number })[];
+  prices?: { food: number; industry: number; event?: string };
+};
 const launch = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
 export function adminHeaders(): Record<string, string> {
   return launch ? { "X-Telegram-Init-Data": launch } : {};
@@ -53,6 +61,7 @@ export type Commands = {
   "/admin/actions": Model["AdminAction"];
   "/country/messages": Model["MessageRequest"];
   [key: `/country/messages/${number}/vote`]: Model["VoteRequest"];
+  "/country/citizen-action": { kind: "work" | "festival" | "mobilize" };
 };
 export function command<P extends keyof Commands>(path: P, data: Commands[P]) {
   const init = {

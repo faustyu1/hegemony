@@ -107,7 +107,7 @@ func Advance(tick int64, c *Country, lands []Land, e Effects) {
 				if e.Economy >= 2 {
 					base += 500
 				}
-				r.Banks += product(base, factor(p.Modifier == "trade_hub", 130), minister, boom)
+				r.Banks += product(base, factor(p.Modifier == "trade_hub", 130), minister, boom, efficiency)
 			case "farm":
 				c.Food += product(3500, factor(p.Terrain == "plains", 115), factor(p.Modifier == "chernozem", 140), factor(e.Economy >= 1, 115), crisis, factor(e.Drought, 70))
 			case "factory":

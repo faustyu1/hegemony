@@ -49,13 +49,16 @@ type state struct {
 	WebSession bool             `json:"webSession,omitempty"`
 	BotName    string           `json:"botName,omitempty"`
 	Founded    bool             `json:"founded,omitempty"`
-	Final      bool             `json:"final"`
-	Event      string           `json:"event"`
-	EventUntil int64            `json:"eventUntil"`
-	Tech       *progress        `json:"tech,omitempty"`
-	Queue      []map[string]any `json:"queue"`
-	Groups     []map[string]any `json:"groups"`
-	Notices    []map[string]any `json:"notices"`
+	Final            bool             `json:"final"`
+	SeasonEndTick    int64            `json:"seasonEndTick"`
+	CanCitizenAction bool             `json:"canCitizenAction,omitempty"`
+	Event            string           `json:"event"`
+	EventUntil       int64            `json:"eventUntil"`
+	Tech             *progress        `json:"tech,omitempty"`
+	Queue            []map[string]any `json:"queue"`
+	Groups           []map[string]any `json:"groups"`
+	Notices          []map[string]any `json:"notices"`
+	WorldNews        []map[string]any `json:"worldNews"`
 
 	Revision  int64           `json:"-"`
 	Paused    bool            `json:"paused"`
@@ -77,14 +80,15 @@ func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state,
 	}
 	err := pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		var next time.Time
-		if err := tx.QueryRow(ctx, "SELECT tick,paused,revision,next_tick_at,final_ranking IS NOT NULL,event,event_until FROM world").Scan(&out.Tick, &out.Paused, &out.Revision, &next, &out.Final, &out.Event, &out.EventUntil); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT tick,paused,revision,next_tick_at,final_ranking IS NOT NULL,event,event_until,season_end_tick FROM world").Scan(&out.Tick, &out.Paused, &out.Revision, &next, &out.Final, &out.Event, &out.EventUntil, &out.SeasonEndTick); err != nil {
 			return err
 		}
 		out.Clock = status(now, next, out.Paused)
-		var id int64
+		var id, lastAction int64
 		var shared bool
-		err := tx.QueryRow(ctx, "SELECT country_id,role,EXISTS(SELECT FROM allies a JOIN allies b USING(alliance_id) WHERE a.country_id=m.country_id AND b.country_id<>m.country_id) FROM members m WHERE tg_id=$1", actor).Scan(&id, &out.Role, &shared)
+		err := tx.QueryRow(ctx, "SELECT country_id,role,last_action_tick,EXISTS(SELECT FROM allies a JOIN allies b USING(alliance_id) WHERE a.country_id=m.country_id AND b.country_id<>m.country_id) FROM members m WHERE tg_id=$1", actor).Scan(&id, &out.Role, &lastAction, &shared)
 		if err == nil {
+			out.CanCitizenAction = lastAction < out.Tick
 			c, err := country(ctx, tx, id)
 			if err != nil {
 				return err
@@ -104,6 +108,10 @@ func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state,
 			}
 		}
 		out.Notices, err = getList(ctx, tx, `SELECT id,tick,body FROM notices WHERE country_id IS NULL OR country_id=$1 ORDER BY id DESC LIMIT 50`, id)
+		if err != nil {
+			return err
+		}
+		out.WorldNews, err = getList(ctx, tx, `SELECT id,tick,body FROM notices WHERE country_id IS NULL ORDER BY id DESC LIMIT 30`)
 		if err != nil {
 			return err
 		}

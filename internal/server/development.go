@@ -333,5 +333,15 @@ func (s *Server) advance(ctx context.Context, tx pgx.Tx, tick int64, at time.Tim
 	if err := g.exec("DELETE FROM groups_abroad WHERE units='{0,0,0}'"); err != nil {
 		return err
 	}
-	return g.exec(`INSERT INTO notices(tick,body) SELECT $1,'День '||$1::bigint||'. Стран в игре — '||count(*)||'. Провинций под управлением — '||coalesce(sum(lands),0)||'.' FROM scores`, tick)
+	if err := g.exec(`INSERT INTO notices(tick,body) SELECT $1,'День '||$1::bigint||'. Стран в игре — '||count(*)||'. Провинций под управлением — '||coalesce(sum(lands),0)||'.' FROM scores`, tick); err != nil {
+		return err
+	}
+	var endTick int64
+	if err := g.row("SELECT season_end_tick FROM world").Scan(&endTick); err != nil {
+		return err
+	}
+	if endTick > 0 && tick >= endTick {
+		return g.finishSeason()
+	}
+	return nil
 }

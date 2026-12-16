@@ -16,9 +16,9 @@ func (s *Server) auditPage(ctx context.Context, before int64, query string) (map
 		var tick, available, reserved, burned, expected int64
 		err := tx.QueryRow(ctx, `SELECT tick,
     (SELECT coalesce(sum(gold),0) FROM countries),
-    (SELECT coalesce(sum(quantity*CASE resource WHEN 'food' THEN 100 ELSE 300 END),0) FROM market_orders WHERE status='open' AND side='buy')+ (SELECT coalesce(sum((terms->'give'->>'amount')::bigint),0) FROM contracts WHERE terms->'give'->>'resource'='gold'),
+    (SELECT coalesce(sum(quantity*CASE WHEN unit_price>0 THEN unit_price WHEN resource='food' THEN 100 ELSE 300 END),0) FROM market_orders WHERE status='open' AND side='buy')+ (SELECT coalesce(sum((terms->'give'->>'amount')::bigint),0) FROM contracts WHERE terms->'give'->>'resource'='gold'),
     (SELECT coalesce(sum(fee),0) FROM events),
-    (SELECT coalesce(sum(gold),0) FROM events WHERE kind IN ('opening','build','tick','admin_adjust','admin_delete','collapse','restore','focus','bridge','colony','capital','recruit','alliance','strike','conquest','deposit','removeAlly','fund_refund')) FROM world`).Scan(&tick, &available, &reserved, &burned, &expected)
+    (SELECT coalesce(sum(gold),0) FROM events WHERE kind IN ('opening','build','tick','admin_adjust','admin_delete','collapse','restore','focus','bridge','colony','capital','recruit','alliance','strike','conquest','deposit','removeAlly','fund_refund','citizen_action')) FROM world`).Scan(&tick, &available, &reserved, &burned, &expected)
 		if err != nil {
 			return err
 		}

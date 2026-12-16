@@ -14,38 +14,91 @@ type terms struct {
 }
 
 type order struct {
-	ID      int64 `json:"id"`
-	Mine    bool  `json:"mine"`
-	Terms   terms `json:"terms"`
-	Expires int64 `json:"expiresTick"`
+	ID        int64 `json:"id"`
+	Mine      bool  `json:"mine"`
+	Terms     terms `json:"terms"`
+	UnitPrice int64 `json:"unitPrice"`
+	Expires   int64 `json:"expiresTick"`
+}
+
+type marketQuote struct {
+	Food     int64  `json:"food"`
+	Industry int64  `json:"industry"`
+	Event    string `json:"event,omitempty"`
+}
+
+type querier interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func currentPrices(ctx context.Context, q querier) (marketQuote, error) {
+	var ev string
+	var fb, fs, ib, is int64
+	err := q.QueryRow(ctx, `SELECT (SELECT event FROM world),
+  coalesce((SELECT count(*) FROM market_orders WHERE status='open' AND resource='food' AND side='buy'),0),
+  coalesce((SELECT count(*) FROM market_orders WHERE status='open' AND resource='food' AND side='sell'),0),
+  coalesce((SELECT count(*) FROM market_orders WHERE status='open' AND resource='industry' AND side='buy'),0),
+  coalesce((SELECT count(*) FROM market_orders WHERE status='open' AND resource='industry' AND side='sell'),0)`).Scan(&ev, &fb, &fs, &ib, &is)
+	if err != nil {
+		return marketQuote{Food: 100, Industry: 300}, err
+	}
+	foodPct := int64(100)
+	indPct := int64(100)
+	switch ev {
+	case "drought":
+		foodPct += 30
+	case "winter":
+		indPct += 25
+	case "boom":
+		foodPct += 10
+		indPct += 10
+	}
+	foodShift := max(-15, min(15, (fb-fs)*5))
+	indShift := max(-15, min(15, (ib-is)*5))
+	return marketQuote{
+		Food:     100 * (foodPct + foodShift) / 100,
+		Industry: 300 * (indPct + indShift) / 100,
+		Event:    ev,
+	}, nil
 }
 
 func (s *Server) orders(ctx context.Context, actor int64) (any, error) {
+	quote, err := currentPrices(ctx, s.Pool)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.Pool.Query(ctx, `SELECT id,country_id IS NOT DISTINCT FROM (SELECT country_id FROM members WHERE tg_id=$1),
- side,resource,quantity,expires_tick FROM market_orders WHERE status='open' ORDER BY id`, actor)
+ side,resource,quantity,CASE WHEN unit_price>0 THEN unit_price WHEN resource='food' THEN 100 ELSE 300 END,expires_tick FROM market_orders WHERE status='open' ORDER BY id`, actor)
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (order, error) {
 		var o order
-		err := row.Scan(&o.ID, &o.Mine, &o.Terms.Side, &o.Terms.Resource, &o.Terms.Quantity, &o.Expires)
+		err := row.Scan(&o.ID, &o.Mine, &o.Terms.Side, &o.Terms.Resource, &o.Terms.Quantity, &o.UnitPrice, &o.Expires)
 		return o, err
 	})
 	if items == nil {
 		items = []order{}
 	}
-	return map[string]any{"items": items}, err
+	return map[string]any{"items": items, "prices": quote}, err
 }
 
-func (t terms) amounts() (gold, food, industry int64) {
-	if t.Resource == "food" {
-		return 100 * t.Quantity, 100 * t.Quantity, 0
+func (t terms) amountsWith(unitPrice int64) (gold, food, industry int64) {
+	if unitPrice <= 0 {
+		if t.Resource == "food" {
+			unitPrice = 100
+		} else {
+			unitPrice = 300
+		}
 	}
-	return 300 * t.Quantity, 0, 100 * t.Quantity
+	if t.Resource == "food" {
+		return unitPrice * t.Quantity, 100 * t.Quantity, 0
+	}
+	return unitPrice * t.Quantity, 0, 100 * t.Quantity
 }
 
-func (t terms) reserve() (gold, food, industry int64) {
-	g, f, i := t.amounts()
+func (t terms) reserveWith(unitPrice int64) (gold, food, industry int64) {
+	g, f, i := t.amountsWith(unitPrice)
 	if t.Side == "buy" {
 		return g, 0, 0
 	}
@@ -66,8 +119,9 @@ func change(ctx context.Context, tx pgx.Tx, id, g, f, i int64) error {
 
 func refund(ctx context.Context, tx pgx.Tx, id, owner int64, status string) error {
 	var t terms
+	var unitPrice int64
 	err := tx.QueryRow(ctx, `UPDATE market_orders SET status=$3 WHERE id=$1 AND country_id=$2 AND status='open'
- RETURNING side,resource,quantity`, id, owner, status).Scan(&t.Side, &t.Resource, &t.Quantity)
+ RETURNING side,resource,quantity,unit_price`, id, owner, status).Scan(&t.Side, &t.Resource, &t.Quantity, &unitPrice)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return problem{"closed", "Заявка недоступна.", 409}
 	}
@@ -77,7 +131,7 @@ func refund(ctx context.Context, tx pgx.Tx, id, owner int64, status string) erro
 	if _, err = tx.Exec(ctx, "SELECT set_config('game.reason','refund',true)"); err != nil {
 		return err
 	}
-	g, f, i := t.reserve()
+	g, f, i := t.reserveWith(unitPrice)
 	return change(ctx, tx, owner, g, f, i)
 }
 
@@ -122,21 +176,29 @@ func place(ctx context.Context, tx pgx.Tx, id int64, raw []byte, result *receipt
 	if count >= 5 {
 		return problem{"order_limit", "Можно открыть до пяти заявок.", 409}
 	}
-	gross, _, _ := t.amounts()
-	if gross+turnover > 30000 {
-		return problem{"turnover_limit", "Лимит биржи за восемь дней — 300 золота. Уменьшите объём или отмените открытые заявки.", 409}
-	}
-	g, f, i := t.reserve()
-	if err = change(ctx, tx, id, -g, -f, -i); err != nil {
-		return err
-	}
-	err = tx.QueryRow(ctx, `INSERT INTO market_orders(country_id,side,resource,quantity,expires_tick) VALUES ($1,$2,$3,$4,$5) RETURNING id`, id, t.Side, t.Resource, t.Quantity, result.Tick+8).Scan(&result.ID)
+	quote, err := currentPrices(ctx, tx)
 	if err != nil {
 		return err
 	}
-	var match, other int64
-	err = tx.QueryRow(ctx, `SELECT id,country_id FROM market_orders WHERE status='open' AND country_id<>$1 AND side<>$2
-  AND resource=$3 AND quantity=$4 AND NOT pact(country_id,$1,'war') ORDER BY id LIMIT 1 FOR UPDATE`, id, t.Side, t.Resource, t.Quantity).Scan(&match, &other)
+	unitPrice := quote.Industry
+	if t.Resource == "food" {
+		unitPrice = quote.Food
+	}
+	gross, _, _ := t.amountsWith(unitPrice)
+	if gross+turnover > 30000 {
+		return problem{"turnover_limit", "Лимит биржи за восемь дней — 300 золота. Уменьшите объём или отмените открытые заявки.", 409}
+	}
+	g, f, i := t.reserveWith(unitPrice)
+	if err = change(ctx, tx, id, -g, -f, -i); err != nil {
+		return err
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO market_orders(country_id,side,resource,quantity,unit_price,expires_tick) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, id, t.Side, t.Resource, t.Quantity, unitPrice, result.Tick+8).Scan(&result.ID)
+	if err != nil {
+		return err
+	}
+	var match, other, matchPrice int64
+	err = tx.QueryRow(ctx, `SELECT id,country_id,CASE WHEN unit_price>0 THEN unit_price WHEN resource='food' THEN 100 ELSE 300 END FROM market_orders WHERE status='open' AND country_id<>$1 AND side<>$2
+  AND resource=$3 AND quantity=$4 AND NOT pact(country_id,$1,'war') ORDER BY id LIMIT 1 FOR UPDATE`, id, t.Side, t.Resource, t.Quantity).Scan(&match, &other, &matchPrice)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -144,10 +206,13 @@ func place(ctx context.Context, tx pgx.Tx, id int64, raw []byte, result *receipt
 		return err
 	}
 	buyer, seller := id, other
+	buyerReservedPrice := unitPrice
 	if t.Side == "sell" {
 		buyer, seller = seller, buyer
+		buyerReservedPrice = matchPrice
 	}
-	g, f, i = t.amounts()
+	// Settle at the buyer's locked reserve price so reserved gold always matches payout + fee exactly.
+	g, f, i = t.amountsWith(buyerReservedPrice)
 	fee := (g*5 + 99) / 100
 	if _, err = tx.Exec(ctx, "SELECT set_config('game.reason','settlement',true)"); err != nil {
 		return err

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { amount, command, type Model, request } from "./api";
+import { amount, command, type MarketList, type Model, request } from "./api";
+import { events } from "./campaign";
 
 import GameSelect from "./ui/GameSelect.vue";
 
@@ -14,15 +15,24 @@ const resources = [
 ] as const;
 const props = defineProps<{ paused: boolean; country: Model["Country"] }>();
 const emit = defineEmits<{ refresh: [] }>();
-const orders = ref<Model["OrderList"]["items"]>([]);
+const orders = ref<MarketList["items"]>([]);
+const prices = ref<{ food: number; industry: number; event?: string }>({
+  food: 100,
+  industry: 300,
+});
 const error = ref(""),
   busy = ref(false);
 const t = ref<Model["Order"]>({ side: "buy", resource: "food", quantity: 10 });
-const total = computed(() => t.value.quantity * (t.value.resource === "food" ? 100 : 300));
+const unitPrice = computed(() =>
+  t.value.resource === "food" ? prices.value.food : prices.value.industry,
+);
+const total = computed(() => t.value.quantity * unitPrice.value);
 const fee = computed(() => Math.ceil(total.value * 0.05));
 async function load() {
   try {
-    orders.value = (await request<Model["OrderList"]>("/market/orders")).items;
+    const res = await request<MarketList>("/market/orders");
+    orders.value = res.items;
+    if (res.prices) prices.value = res.prices;
   } catch {
     error.value = "Список заявок недоступен.";
   }
@@ -45,6 +55,11 @@ watch(() => props.country, load, { immediate: true });
 </script>
 <template>
   <h2>Биржа</h2>
+  <p class="hint">
+    Текущий курс: <b>Еда {{ amount(prices.food) }} зол.</b> ·
+    <b>Промышленность {{ amount(prices.industry) }} зол.</b>
+    <template v-if="prices.event && events[prices.event]"> · {{ events[prices.event] }} </template>
+  </p>
   <p v-if="country.quarantine">До конца карантина осталось {{ country.quarantine }} дн.</p>
   <form v-else @submit.prevent="submit()">
     <div class="row">
@@ -71,7 +86,10 @@ watch(() => props.country, load, { immediate: true });
   <div v-for="o in orders" :key="o.id" class="trade row">
     <span
       >{{ o.terms.side === "sell" ? "Продажа" : "Покупка" }} · {{ o.terms.quantity }}
-      {{ o.terms.resource === "food" ? "еды" : "пром." }}<small>До дня {{ o.expiresTick }}</small></span
+      {{ o.terms.resource === "food" ? "еды" : "пром." }} по
+      {{ amount(o.unitPrice ?? (o.terms.resource === "food" ? 100 : 300)) }} зол.<small
+        >До дня {{ o.expiresTick }}</small
+      ></span
     >
     <button type="button" v-if="o.mine" :disabled="busy || paused" @click="submit(o.id)">
       Отменить

@@ -1,0 +1,3 @@
+ALTER TABLE world ADD COLUMN IF NOT EXISTS season_end_tick bigint NOT NULL DEFAULT 60;
+ALTER TABLE members ADD COLUMN IF NOT EXISTS last_action_tick bigint NOT NULL DEFAULT -1;
+ALTER TABLE market_orders ADD COLUMN IF NOT EXISTS unit_price bigint NOT NULL DEFAULT 0;

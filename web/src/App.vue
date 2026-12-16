@@ -197,6 +197,9 @@ function policy() {
     command("/country/policy", { taxRate: Math.round(tax.value * 100), bordersOpen: open.value }),
   );
 }
+function citizenAction(kind: "work" | "festival" | "mobilize") {
+  run(() => command("/country/citizen-action", { kind }));
+}
 watch(selected, () => {
   error.value = "";
   if (tab.value === "Казна" || tab.value === "Биржа") tab.value = "Город";
@@ -558,6 +561,42 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
           </template>
           <template v-else-if="country && tab === 'Казна'">
             <h1>Казна</h1>
+            <p v-if="state.seasonEndTick && !state.final" class="hint">
+              Сезон: день <b>{{ state.tick }}</b> из <b>{{ state.seasonEndTick }}</b>
+            </p>
+            <template v-if="!state.tech?.underground && !state.final">
+              <h2>Личное действие дня</h2>
+              <template v-if="state.canCitizenAction">
+                <p class="hint">Доступно каждому участнику страны 1 раз за игровой день.</p>
+                <button
+                  type="button"
+                  class="building"
+                  :disabled="locked || busy"
+                  @click="citizenAction('work')"
+                >
+                  <Coins /><span>Субботник<small>+20 золота, +5 еды, +1% счастья</small></span>
+                </button>
+                <button
+                  type="button"
+                  class="building"
+                  :disabled="locked || busy"
+                  @click="citizenAction('festival')"
+                >
+                  <Smile /><span>Народный праздник<small>+3% счастья стране</small></span>
+                </button>
+                <button
+                  type="button"
+                  class="building"
+                  :disabled="locked || busy"
+                  @click="citizenAction('mobilize')"
+                >
+                  <Shield /><span>Ополчение<small>+100 прогресса найма (или +2% счастья)</small></span>
+                </button>
+              </template>
+              <p v-else class="hint">
+                Личное действие на сегодня выполнено — обновится после следующего расчёта.
+              </p>
+            </template>
             <template v-if="report">
               <h2>Итоги дня {{ report.tick }}</h2>
               <p v-if="report.starving" role="alert">Не хватило еды. Часть пехоты покинула город.</p>

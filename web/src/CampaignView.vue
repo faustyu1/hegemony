@@ -116,9 +116,17 @@ const menu = computed(() => [
   {
     title: "Рейтинг",
     icon: Trophy,
-    detail: props.state.final ? "Итоги сезона" : `Стран в мире · ${board.value.countries.length}`,
+    detail: props.state.final
+      ? "Итоги сезона"
+      : props.state.seasonEndTick
+        ? `День ${props.state.tick} из ${props.state.seasonEndTick} · стран ${board.value.countries.length}`
+        : `Стран в мире · ${board.value.countries.length}`,
   },
-  { title: "События", icon: ScrollText, detail: events[props.state.event] || "Хроника мира" },
+  {
+    title: "События",
+    icon: ScrollText,
+    detail: events[props.state.event] || "Газета мира и сводка",
+  },
   ...(props.state.country
     ? [
         {
@@ -163,6 +171,10 @@ const menu = computed(() => [
       </template>
       <template v-else-if="section === 'Рейтинг'">
         <p v-if="board.final">Итоговые места зафиксированы.</p>
+        <p v-else-if="state.seasonEndTick" class="hint">
+          Финал сезона — на день <b>{{ state.seasonEndTick }}</b> (осталось
+          {{ Math.max(0, state.seasonEndTick - state.tick) }} дн.).
+        </p>
         <p v-if="!board.countries.length">Пока никто не основал город.</p>
         <button
           type="button"
@@ -187,10 +199,18 @@ const menu = computed(() => [
       </template>
       <template v-else-if="section === 'События'">
         <p v-if="state.event">{{ events[state.event] }} до конца дня {{ state.eventUntil }}</p>
-        <p v-if="!state.notices.length">Событий пока нет.</p>
-        <div v-for="n in state.notices" :key="n.id" class="entry">
+        <h2>Газета мира</h2>
+        <p v-if="!state.worldNews?.length">В мировой хронике пока тихо.</p>
+        <div v-for="n in state.worldNews ?? []" :key="`w${n.id}`" class="entry">
           <small>День {{ n.tick }}</small>{{ n.body }}
         </div>
+        <template v-if="state.country">
+          <h2>Сводка страны</h2>
+          <p v-if="!state.notices.length">Личных событий пока нет.</p>
+          <div v-for="n in state.notices" :key="n.id" class="entry">
+            <small>День {{ n.tick }}</small>{{ n.body }}
+          </div>
+        </template>
       </template>
       <ResearchView v-else-if="section === 'Исследования'" />
       <ProvinceActions

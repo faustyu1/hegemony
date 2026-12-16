@@ -45,11 +45,12 @@ func (g turn) military() error {
 		return err
 	}
 	sea := ports && in.Units.Cruisers > 0 && in.Units.Soldiers+in.Units.Tanks == 0
+	amphibious := ports && in.Units.Cruisers > 0 && in.Units.Tanks == 0 && in.Units.Soldiers > 0 && in.Units.Soldiers <= in.Units.Cruisers*4
 	if in.Action == "naval" && !sea {
 		return conflict("Для морского боя нужны крейсеры и два действующих порта.")
 	}
-	if !near && !sea {
-		return conflict("Провинции не граничат.")
+	if !near && !sea && !amphibious {
+		return conflict("Провинции не граничат (для морского десанта нужны порты и до 4 пехотинцев на крейсер).")
 	}
 	if in.Action == "move" {
 		if target != g.id && !friend {
@@ -68,11 +69,11 @@ func (g turn) military() error {
 	if kind != "" {
 		return g.strike(in.ToID, target, kind, defenders)
 	}
-	if !pass && in.Units.Soldiers+in.Units.Tanks > 0 {
+	if !pass && !amphibious && in.Units.Soldiers+in.Units.Tanks > 0 {
 		return conflict("На реке нужен мост.")
 	}
-	if in.Units.Cruisers > 0 && (g.s.land(in.ToID).Terrain != "coast" || g.s.land(in.FromID).Terrain != "coast" || in.Action == "assault") {
-		return conflict("Крейсеру нужен переход между портами.")
+	if in.Units.Cruisers > 0 && !amphibious && (g.s.land(in.ToID).Terrain != "coast" || g.s.land(in.FromID).Terrain != "coast" || in.Action == "assault") {
+		return conflict("Крейсеру нужен переход между портами (для десанта — с пехотой до 4 на крейсер).")
 	}
 	groups, err := g.forces(in.FromID)
 	if err != nil {
@@ -120,6 +121,13 @@ func (g turn) military() error {
 		if f.Owner == target || f.Owner != g.id && g.protectedOwner(f.Owner, target) {
 			return forbidden
 		}
+		var attackerName, defenderName string
+		_ = g.row("SELECT name FROM countries WHERE id=$1", g.id).Scan(&attackerName)
+		_ = g.row("SELECT name FROM countries WHERE id=$1", target).Scan(&defenderName)
+		provName := fmt.Sprintf("земля №%d", in.ToID)
+		if in.ToID >= 1 && in.ToID <= len(g.s.Map.Provinces) {
+			provName = g.s.Map.Provinces[in.ToID-1].Name
+		}
 		var strength float64
 		for _, d := range defenders {
 			v := d.Units.power(d.Level, d.Short)
@@ -131,18 +139,34 @@ func (g turn) military() error {
 		if g.s.land(in.ToID).Terrain == "hills" {
 			strength *= 1.25
 		}
+		// Amphibious landing adds coastal bombardment support from accompanying cruisers (4 power each).
 		attack := in.Units.power(f.Level, f.Short)
+		if amphibious {
+			attack = units{Soldiers: in.Units.Soldiers}.power(f.Level, f.Short) + float64(in.Units.Cruisers)*4
+		}
+		sent := in.Units
 		if attack <= strength {
-			if err := g.damage(in.ToID, defenders, attack*0.5); err != nil {
+			if err := g.damage(in.ToID, defenders, attack*0.55); err != nil {
 				return err
 			}
-			in.Units.Soldiers = in.Units.Soldiers * 3 / 10
-			in.Units.Tanks = in.Units.Tanks * 3 / 10
+			// Smooth retreat losses: close battle preserves up to ~65%, lopsided assault loses up to ~63%.
+			ratio := 0.2
+			if strength > 0 {
+				ratio = max(0.2, min(1.0, attack/strength))
+			}
+			keep := 0.30 + 0.35*ratio
+			in.Units.Soldiers = int64(float64(in.Units.Soldiers) * keep)
+			in.Units.Tanks = int64(float64(in.Units.Tanks) * keep)
+			in.Units.Cruisers = int64(float64(in.Units.Cruisers) * keep)
 			destination = in.FromID
-			if err := g.alert(target, fmt.Sprintf("Атака на землю №%d отбита.", in.ToID)); err != nil {
+			summary := fmt.Sprintf("Бой за %s (№%d): %s (сила %.1f) отбита %s (защита %.1f). Выжило %d/%d отрядов.", provName, in.ToID, attackerName, attack, defenderName, strength, in.Units.count(), sent.count())
+			if err := g.alert(target, summary); err != nil {
 				return err
 			}
-			if err := g.note(g.id, "Штурм отбит. Выжившие остались на исходной земле."); err != nil {
+			if err := g.note(g.id, summary); err != nil {
+				return err
+			}
+			if err := g.note(0, summary); err != nil {
 				return err
 			}
 		} else {
@@ -151,11 +175,26 @@ func (g turn) military() error {
 				return err
 			}
 			if in.Units.count() == 0 {
-				return g.note(g.id, "Штурм завершился без выживших. Земля сохранила владельца.")
+				summary := fmt.Sprintf("Бой за %s (№%d): силы %s и %s взаимно уничтожены, земля сохранила владельца.", provName, in.ToID, attackerName, defenderName)
+				_ = g.note(0, summary)
+				return g.note(g.id, summary)
+			}
+			if amphibious && in.Units.Soldiers == 0 {
+				destination = in.FromID
+				summary := fmt.Sprintf("Десант на %s (№%d): пехота %s погибла при высадке, крейсеры вернулись в порт.", provName, in.ToID, attackerName)
+				_ = g.note(0, summary)
+				return g.note(g.id, summary)
 			}
 			if err := g.capture(in.ToID, target, true); err != nil {
 				return err
 			}
+			kindLabel := "Штурм"
+			if amphibious {
+				kindLabel = "Морской десант"
+			}
+			summary := fmt.Sprintf("%s %s (№%d): %s (сила %.1f) захватила землю у %s (защита %.1f). Уцелело %d/%d.", kindLabel, provName, in.ToID, attackerName, attack, defenderName, strength, in.Units.count(), sent.count())
+			_ = g.note(0, summary)
+			_ = g.note(g.id, summary)
 			target = g.id
 		}
 	}
