@@ -10,10 +10,10 @@ import {
   Trash2,
 } from "@lucide/vue";
 import { computed, nextTick, ref } from "vue";
-import { adminHeaders, amount, command, type Model } from "./api";
+import { adminHeaders, amount, type Model, request } from "./api";
 import GameDialog from "./ui/GameDialog.vue";
 
-const props = defineProps<{ data: Model["Audit"] }>();
+const props = defineProps<{ data: Model["Audit"]; roomCode?: string }>();
 const emit = defineEmits<{ refresh: [] }>();
 type Country = Model["AdminCountry"];
 type Action = Model["AdminAction"]["action"];
@@ -110,7 +110,14 @@ async function submit(close: () => void) {
           : { action, expectedTick };
   busy.value = true;
   try {
-    await command("/admin/actions", data);
+    const path = props.roomCode
+      ? `/admin/actions?room=${encodeURIComponent(props.roomCode)}`
+      : "/admin/actions";
+    await request<Model["AdminResult"]>(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(data),
+    });
     notice.value = past[action];
     if (action === "backup") tab.value = "Копии";
     busy.value = false;

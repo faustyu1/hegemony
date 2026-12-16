@@ -392,6 +392,13 @@ onMounted(async () => {
                 </div>
               </div>
               <div class="admin-row-actions">
+                <a
+                  v-if="r.status !== 'lobby'"
+                  :href="`/admin?room=${encodeURIComponent(r.code)}`"
+                  class="admin-audit-link"
+                >
+                  Аудит
+                </a>
                 <button
                   type="button"
                   class="open-btn"
@@ -827,6 +834,19 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.admin-audit-link {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
 }
 .admin-row-actions .open-btn {
   margin-top: 0;

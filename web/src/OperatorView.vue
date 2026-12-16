@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { RefreshCw, Scale } from "@lucide/vue";
-import { computed, onUnmounted, ref, shallowRef, watch } from "vue";
+import { ArrowLeft, RefreshCw, Scale } from "@lucide/vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import AdminControls from "./AdminControls.vue";
-import { amount, type Model, request } from "./api";
+import { amount, fetchAdminRooms, type Model, type RoomSummary, request } from "./api";
 
 const data = shallowRef<Model["Audit"]>();
+const rooms = ref<RoomSummary[]>([]);
+const selectedRoom = ref(new URLSearchParams(location.search).get("room") ?? "");
 const filter = ref(""),
   error = ref("");
 const labels: Record<string, string> = {
@@ -76,6 +78,7 @@ watch(filter, () => {
 async function update() {
   const current = ++version;
   const params = new URLSearchParams();
+  if (selectedRoom.value) params.set("room", selectedRoom.value);
   const before = cursors.value.at(-1);
   if (before) params.set("before", String(before));
   const q = filter.value.trim();
@@ -93,7 +96,27 @@ async function update() {
     if (current === version) error.value = (e as Error).message;
   }
 }
-update();
+
+watch(selectedRoom, (code) => {
+  cursors.value = [];
+  const u = new URL(location.href);
+  if (code) u.searchParams.set("room", code);
+  else u.searchParams.delete("room");
+  history.replaceState(null, "", u.pathname + u.search);
+  update();
+});
+
+onMounted(async () => {
+  try {
+    const res = await fetchAdminRooms();
+    rooms.value = res.rooms.filter((r) => r.status !== "lobby");
+    if (!selectedRoom.value && rooms.value.length > 0) {
+      selectedRoom.value = rooms.value[0].code;
+      return;
+    }
+  } catch {}
+  update();
+});
 const timer = setInterval(() => {
   if (!document.hidden) update();
 }, 8000);
@@ -111,13 +134,26 @@ const metrics = computed(() => ({
 <template>
   <div class="audit">
     <header>
-      <strong><Scale />Управление миром</strong
-      ><button type="button" @click="update"><RefreshCw />Обновить</button>
+      <div class="op-left">
+        <a href="/" class="op-back"><ArrowLeft :size="16" />Лобби</a>
+        <strong><Scale />Управление миром</strong>
+      </div>
+      <div class="op-right">
+        <select v-if="rooms.length" v-model="selectedRoom" class="op-room-select" aria-label="Комната">
+          <option v-for="r in rooms" :key="r.code" :value="r.code">
+            {{ r.name }} (День {{ r.tick }})
+          </option>
+        </select>
+        <button type="button" @click="update"><RefreshCw />Обновить</button>
+      </div>
     </header>
     <article>
       <p v-if="error" role="alert">{{ error }}</p>
+      <p v-else-if="!rooms.length && !data?.countries?.length" class="op-empty">
+        Запущенных комнат пока нет. Создайте и запустите комнату в лобби, чтобы управлять ею здесь.
+      </p>
       <template v-if="data">
-        <AdminControls :data="data" @refresh="update" />
+        <AdminControls :data="data" :room-code="selectedRoom" @refresh="update" />
         <h2>Контроль экономики</h2>
         <div class="summary">
           <div v-for="(n, k) in metrics" :key="k">
@@ -220,3 +256,45 @@ const metrics = computed(() => ({
     </article>
   </div>
 </template>
+<style scoped>
+.op-left,
+.op-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.op-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--paper);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+.op-room-select {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 500;
+}
+.op-room-select option {
+  color: var(--ink);
+  background: var(--paper);
+}
+.op-empty {
+  padding: 16px;
+  border-radius: 10px;
+  background: #fffdf7;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+</style>
