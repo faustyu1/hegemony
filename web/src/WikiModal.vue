@@ -717,8 +717,10 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
 }
 
 .wiki-nav {
+  margin: 0;
   background: #f1eee0;
   border-right: 1px solid #163c411c;
+  border-bottom: none;
   padding: 14px 10px;
   display: flex;
   flex-direction: column;

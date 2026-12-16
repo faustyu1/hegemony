@@ -304,10 +304,16 @@ async function submit() {
           <div class="seed-row">
             <label class="field">
               <span>Сид карты</span>
-              <input v-model.number="mapConfig.seed" type="number" min="1" @change="loadPreview">
+              <input
+                v-model.number="mapConfig.seed"
+                type="number"
+                min="1"
+                @input="schedulePreview"
+                @change="loadPreview"
+              >
             </label>
-            <button type="button" class="mini-btn" :disabled="generating" @click="loadPreview">
-              <RefreshCw :size="15" /> Обновить
+            <button type="button" class="mini-btn" :disabled="generating" @click="rerollSeed">
+              <RefreshCw :size="15" /> Новый сид
             </button>
           </div>
         </section>
