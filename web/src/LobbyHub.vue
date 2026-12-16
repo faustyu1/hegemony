@@ -408,12 +408,14 @@ onMounted(async () => {
   align-items: center;
 }
 .create-btn {
+  height: 44px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 16px;
+  padding: 0 16px;
   border-radius: 8px;
-  border: none;
+  border: 1px solid var(--ink);
   background: var(--ink);
   color: var(--paper);
   font-weight: 600;
@@ -434,6 +436,7 @@ onMounted(async () => {
 .code-form {
   flex: 1;
   min-width: 240px;
+  height: 44px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -448,6 +451,8 @@ onMounted(async () => {
 }
 .code-form input {
   flex: 1;
+  height: 100%;
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--ink);
@@ -456,8 +461,9 @@ onMounted(async () => {
   min-width: 0;
 }
 .code-form button {
-  padding: 0 12px;
-  min-height: 36px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
   border-radius: 6px;
   border: none;
   background: #ece5d1;
@@ -466,10 +472,12 @@ onMounted(async () => {
   font-weight: 500;
 }
 .ghost-btn {
+  height: 44px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 0 12px;
+  padding: 0 14px;
   border-radius: 8px;
   border: 1px solid var(--line);
   background: #fffdf7;
