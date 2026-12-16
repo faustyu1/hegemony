@@ -269,7 +269,7 @@ func (s *Server) handleRoomExport(w http.ResponseWriter, r *http.Request) {
 	var cfgBytes, statsBytes, geoBytes []byte
 	err = s.Pool.QueryRow(ctx, `
 		SELECT name, visibility, status, max_players, allow_late_join, season_days,
-			tick_interval_minutes, night_pause, map_config, map_stats, geography
+			tick_interval_minutes, night_pause, map_config, map_stats, map_data
 		FROM public.rooms WHERE id=$1`, rm.ID).Scan(
 		&save.Room.Name, &save.Room.Visibility, &save.Room.Status, &save.Room.MaxPlayers,
 		&save.Room.AllowLateJoin, &save.Room.SeasonDays, &save.Room.TickIntervalMinutes,
@@ -468,7 +468,7 @@ func (s *Server) handleRoomImport(w http.ResponseWriter, r *http.Request) (any, 
 		maxPlayers = 16
 	}
 	seasonDays := save.Room.SeasonDays
-	if seasonDays < 0 || seasonDays > 365 {
+	if seasonDays < 5 || seasonDays > 365 {
 		seasonDays = 60
 	}
 	tickMins := save.Room.TickIntervalMinutes
@@ -508,7 +508,7 @@ func (s *Server) handleRoomImport(w http.ResponseWriter, r *http.Request) (any, 
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO public.rooms(
 				code, name, visibility, status, host_actor, max_players, allow_late_join,
-				season_days, tick_interval_minutes, night_pause, map_config, map_stats, geography
+				season_days, tick_interval_minutes, night_pause, map_config, map_stats, map_data
 			) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
 			createdCode, name, vis, createdStatus, actor, maxPlayers, save.Room.AllowLateJoin,
 			seasonDays, tickMins, save.Room.NightPause, cfgJSON, statsJSON, mapJSON,
@@ -647,7 +647,7 @@ func (s *Server) handleRoomImport(w http.ResponseWriter, r *http.Request) (any, 
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			UPDATE public.rooms SET schema_name=$2, tick=$3, next_tick_at=$4, started_at=now(), revision=revision+1
+			UPDATE public.rooms SET schema_name=$2, tick=$3, paused=true, next_tick_at=$4, started_at=now(), revision=revision+1
 			WHERE id=$1`, roomID, schemaName, wd.Tick, nextTick); err != nil {
 			return err
 		}
