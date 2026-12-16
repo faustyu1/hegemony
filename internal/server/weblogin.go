@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -45,7 +46,7 @@ func (s *Server) ConfigureWebsite(base, secret string) error {
 		ClientID: id, ClientSecret: secret, RedirectURL: "https://" + u.Host + "/api/v1/auth/callback",
 		Scopes:   []string{"openid", "profile"},
 		Endpoint: oauth2.Endpoint{AuthURL: issuer + "/auth", TokenURL: issuer + "/token", AuthStyle: oauth2.AuthStyleInHeader},
-	}, client: client, verifier: oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: id, Now: s.now, SupportedSigningAlgs: []string{"RS256", "ES256"}})}
+	}, client: client, verifier: oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: id, Now: s.now, SupportedSigningAlgs: []string{"RS256", "ES256", "EdDSA"}})}
 	return nil
 }
 
@@ -103,9 +104,18 @@ func (s *Server) auth(w http.ResponseWriter, r *http.Request) {
 		browserCookie(w, loginCookie, browser, loginLife)
 		http.Redirect(w, r, s.Web.config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), http.StatusSeeOther)
 	case "/api/v1/auth/callback":
+		if oauthErr := q.Get("error"); oauthErr != "" {
+			log.Printf("weblogin callback oauth error: %s (%s)", oauthErr, q.Get("error_description"))
+		}
 		browser, err := r.Cookie(loginCookie)
 		var verifier, invite string
-		if err != nil || q.Get("state") == "" || s.Pool.QueryRow(ctx, `DELETE FROM web_logins WHERE digest=$1 AND browser=$2 AND expires_at>$3 RETURNING verifier,invite`, digest(q.Get("state")), digest(browser.Value), now).Scan(&verifier, &invite) != nil {
+		if err != nil || q.Get("state") == "" {
+			log.Printf("weblogin callback missing cookie or state: cookie_err=%v has_state=%v", err, q.Get("state") != "")
+			http.Redirect(w, r, "/?login=failed", http.StatusSeeOther)
+			return
+		}
+		if err := s.Pool.QueryRow(ctx, `DELETE FROM web_logins WHERE digest=$1 AND browser=$2 AND expires_at>$3 RETURNING verifier,invite`, digest(q.Get("state")), digest(browser.Value), now).Scan(&verifier, &invite); err != nil {
+			log.Printf("weblogin callback state lookup failed: %v", err)
 			http.Redirect(w, r, "/?login=failed", http.StatusSeeOther)
 			return
 		}
@@ -126,31 +136,50 @@ func (s *Server) auth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) openSession(ctx context.Context, code, verifier string) string {
 	if code == "" {
+		log.Printf("weblogin openSession: empty code")
 		return ""
 	}
 	web := s.Web
 	token, err := web.config.Exchange(oidc.ClientContext(ctx, web.client), code, oauth2.VerifierOption(verifier), oauth2.SetAuthURLParam("client_id", web.config.ClientID))
 	if err != nil {
+		log.Printf("weblogin token exchange failed: %v", err)
 		return ""
 	}
 	raw, _ := token.Extra("id_token").(string)
 	idToken, err := web.verifier.Verify(ctx, raw)
 	now := s.now()
-	if err != nil || idToken.Subject == "" || idToken.IssuedAt.Before(now.Add(-loginLife)) || idToken.IssuedAt.After(now.Add(30*time.Second)) {
+	if err != nil {
+		log.Printf("weblogin id_token verify failed: %v", err)
+		return ""
+	}
+	if idToken.Subject == "" || idToken.IssuedAt.Before(now.Add(-loginLife)) || idToken.IssuedAt.After(now.Add(30*time.Second)) {
+		log.Printf("weblogin id_token claims window failed: sub=%q iat=%s now=%s", idToken.Subject, idToken.IssuedAt, now)
 		return ""
 	}
 	var user struct {
 		ID int64 `json:"id"`
 	}
-	if idToken.Claims(&user) != nil || user.ID <= 0 {
+	if err := idToken.Claims(&user); err != nil {
+		log.Printf("weblogin id_token decode failed: %v", err)
+		return ""
+	}
+	if user.ID <= 0 {
+		if parsed, err := strconv.ParseInt(idToken.Subject, 10, 64); err == nil && parsed > 0 {
+			user.ID = parsed
+		}
+	}
+	if user.ID <= 0 {
+		log.Printf("weblogin missing numeric user id (sub=%q)", idToken.Subject)
 		return ""
 	}
 	actor, err := s.linkedProfile(ctx, user.ID)
 	if err != nil {
+		log.Printf("weblogin linkedProfile failed: %v", err)
 		return ""
 	}
 	value := rand.Text() + rand.Text()
 	if _, err = s.Pool.Exec(ctx, "INSERT INTO web_sessions(digest,actor,expires_at) VALUES($1,$2,$3)", digest(value), actor, now.Add(sessionLife)); err != nil {
+		log.Printf("weblogin insert session failed: %v", err)
 		return ""
 	}
 	return value
