@@ -1,27 +1,63 @@
 <script setup lang="ts">
-import { BookOpen, Crown, Send } from "@lucide/vue";
+import { BookOpen, Crown, Send, Users } from "@lucide/vue";
+import { onMounted, ref } from "vue";
+import { fetchRoomPreview, formatTickInterval, initialRoomCode, type RoomSummary } from "./api";
 
 defineProps<{ browser: boolean }>();
 const emit = defineEmits<{ wiki: [] }>();
 const params = new URLSearchParams(location.search);
 const invite = params.get("join");
-const link = invite
-  ? `/api/v1/auth/telegram?join=${encodeURIComponent(invite)}`
+const roomCode = initialRoomCode();
+const roomPreview = ref<RoomSummary>();
+
+const authQuery = new URLSearchParams();
+if (roomCode) authQuery.set("room", roomCode);
+if (invite) authQuery.set("join", invite);
+const link = authQuery.toString()
+  ? `/api/v1/auth/telegram?${authQuery.toString()}`
   : "/api/v1/auth/telegram";
+
+const waterLabels: Record<string, string> = {
+  landlocked: "Без моря",
+  continent: "Материк",
+  archipelago: "Архипелаг",
+  islands: "Острова",
+};
+
+onMounted(async () => {
+  if (!roomCode) return;
+  try {
+    roomPreview.value = await fetchRoomPreview(roomCode);
+  } catch {
+    // Ignore missing room on login screen
+  }
+});
 </script>
 <template>
   <div class="landfall">
     <section>
       <div class="seal"><Crown :size="36" :stroke-width="1.5" /></div>
       <h1>Гегемония</h1>
+      <div v-if="roomPreview" class="invite-card">
+        <div class="invite-eyebrow">Приглашение в комнату</div>
+        <div class="invite-name">{{ roomPreview.name }}</div>
+        <div class="invite-meta">
+          <span><Users :size="14" /> {{ roomPreview.playersCount }}/{{ roomPreview.maxPlayers }}</span>
+          <span>{{ roomPreview.mapConfig.provinces }} провинций</span>
+          <span>{{ waterLabels[roomPreview.mapConfig.waterMode] ?? "Архипелаг" }}</span>
+          <span>{{ formatTickInterval(roomPreview.tickIntervalMinutes, roomPreview.nightPause) }}</span>
+        </div>
+      </div>
       <p v-if="!browser">Откройте игру заново из Telegram.</p>
       <template v-else>
         <p v-if="params.has('login')" role="alert">Вход не завершён. Попробуйте ещё раз.</p>
         <p v-else>
           {{
-            invite
-              ? "Войдите, чтобы принять приглашение в страну."
-              : "Войдите, чтобы основать страну или вернуться в свой город."
+            roomPreview
+              ? "Войдите через Telegram, чтобы сразу вступить в эту комнату."
+              : invite
+                ? "Войдите, чтобы принять приглашение в страну."
+                : "Создавайте комнаты, настраивайте карту мира и ведите свою державу к победе."
           }}
         </p>
       </template>
@@ -41,13 +77,13 @@ const link = invite
   align-items: center;
   padding: clamp(20px, 8vw, 150px);
   background:
-    linear-gradient(90deg, #0d303cee 5%, #0d303cad 40%, #0d303c16 86%),
+    linear-gradient(90deg, #0d303cee 5%, #0d303cad 45%, #0d303c22 88%),
     url("/api/v1/map.png") 28% center / cover,
     #113946;
   color: var(--paper);
 }
 .landfall section {
-  max-width: 415px;
+  max-width: 460px;
   text-shadow: 0 2px 6px #092f38;
 }
 .seal {
@@ -67,6 +103,37 @@ h1 {
   letter-spacing: -0.045em;
   margin: 16px 0;
 }
+.invite-card {
+  margin: 18px 0 8px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgba(13, 48, 60, 0.78);
+  border: 1px solid rgba(244, 201, 104, 0.48);
+  text-shadow: none;
+}
+.invite-eyebrow {
+  font-size: 12px;
+  color: var(--gold);
+  font-weight: 500;
+}
+.invite-name {
+  font: 600 20px / 1.3 var(--serif);
+  margin: 4px 0 8px;
+  color: var(--paper);
+}
+.invite-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(250, 248, 239, 0.85);
+}
+.invite-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 p:not([role]) {
   color: var(--paper);
 }
@@ -74,7 +141,7 @@ p {
   font-size: clamp(16px, 1.7vw, 20px);
   line-height: 1.55;
   text-wrap: balance;
-  margin: 22px 0 34px;
+  margin: 20px 0 32px;
 }
 p[role="alert"] {
   text-shadow: none;

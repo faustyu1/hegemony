@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import {
   Anchor,
+  ArrowLeft,
   ArrowRight,
   BookOpen,
   Castle,
   Check,
   Coins,
+  Copy,
   Crown,
   Factory,
   House,
@@ -19,14 +21,29 @@ import {
   Wheat,
 } from "@lucide/vue";
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
-import { AuthRequired, amount, command, type Model, readWorld, type State } from "./api";
+import {
+  AuthRequired,
+  amount,
+  command,
+  fetchMe,
+  initialRoomCode,
+  type MeProfile,
+  type Model,
+  readWorld,
+  roomInviteUrl,
+  type State,
+  setActiveRoom,
+} from "./api";
 import CampaignView from "./CampaignView.vue";
 import { readCamera } from "./camera";
 import { events } from "./campaign";
 import DayClock from "./DayClock.vue";
 import FlagMark from "./FlagMark.vue";
+import LobbyHub from "./LobbyHub.vue";
 import MapView from "./MapView.vue";
 import MarketView from "./MarketView.vue";
+import RoomCreator from "./RoomCreator.vue";
+import RoomLobby from "./RoomLobby.vue";
 import TelegramLogin from "./TelegramLogin.vue";
 import ColorStudio from "./ui/ColorStudio.vue";
 import GameSelect from "./ui/GameSelect.vue";
@@ -34,6 +51,11 @@ import GameSlider from "./ui/GameSlider.vue";
 import ProvinceSheet from "./ui/ProvinceSheet.vue";
 import WikiModal from "./WikiModal.vue";
 
+const me = ref<MeProfile>();
+const view = ref<"boot" | "hub" | "create" | "lobby" | "game">("boot");
+const currentRoomCode = ref("");
+const inviteRoomCode = ref(initialRoomCode());
+const copiedRoomLink = ref(false);
 const state = shallowRef<State>();
 const auth = ref("");
 const wiki = ref(false);
@@ -207,30 +229,100 @@ watch(selected, () => {
 function exitMap(e: KeyboardEvent) {
   if (e.key === "Escape") full.value = false;
 }
+function disconnectStream() {
+  clearTimeout(retry);
+  if (stream) {
+    stream.onclose = null;
+    stream.close();
+    stream = undefined;
+  }
+}
+
+function syncRoomUrl(code: string) {
+  const url = new URL(location.href);
+  if (code) url.searchParams.set("room", code);
+  else url.searchParams.delete("room");
+  history.replaceState(null, "", url.pathname + url.search);
+}
+
+function goHub() {
+  disconnectStream();
+  setActiveRoom("");
+  currentRoomCode.value = "";
+  state.value = undefined;
+  etag = "";
+  error.value = "";
+  syncRoomUrl("");
+  view.value = "hub";
+}
+
+async function openRoom(room: { code: string; status: string }) {
+  disconnectStream();
+  currentRoomCode.value = room.code;
+  syncRoomUrl(room.code);
+  if (room.status === "lobby") {
+    setActiveRoom("");
+    state.value = undefined;
+    view.value = "lobby";
+    return;
+  }
+  setActiveRoom(room.code);
+  etag = "";
+  state.value = undefined;
+  view.value = "game";
+  await load();
+  if (!auth.value && view.value === "game") {
+    connect();
+  }
+}
+
+async function copyCurrentRoomLink() {
+  if (!currentRoomCode.value) return;
+  try {
+    await navigator.clipboard.writeText(roomInviteUrl(currentRoomCode.value));
+    copiedRoomLink.value = true;
+    window.setTimeout(() => {
+      copiedRoomLink.value = false;
+    }, 2000);
+  } catch {}
+}
+
 function refreshClock() {
-  if (!auth.value && !document.hidden && !busy.value && !loading.value) load(true);
+  if (view.value === "game" && !auth.value && !document.hidden && !busy.value && !loading.value)
+    load(true);
 }
 let timer: number, retry: number;
 let stream: WebSocket | undefined;
 function connect() {
-  const url = new URL("/api/v1/live", location.href);
+  if (!currentRoomCode.value || view.value !== "game") return;
+  const url = new URL(`/api/v1/rooms/${encodeURIComponent(currentRoomCode.value)}/live`, location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   stream = new WebSocket(url);
   stream.onmessage = () => {
-    if (state.value) refreshClock();
+    if (state.value && view.value === "game") refreshClock();
   };
   stream.onclose = () => {
-    retry = window.setTimeout(connect, 5000);
+    if (view.value === "game") {
+      retry = window.setTimeout(connect, 5000);
+    }
   };
 }
-onMounted(() => {
-  load().then(() => {
-    if (!auth.value) connect();
-  });
+onMounted(async () => {
+  try {
+    me.value = await fetchMe();
+    view.value = "hub";
+  } catch (e) {
+    if (e instanceof AuthRequired) {
+      auth.value = e.message;
+    } else {
+      error.value = "Нет связи с сервером.";
+    }
+  }
   window.addEventListener("keydown", exitMap);
   document.addEventListener("visibilitychange", refreshClock);
   let polls = 0;
   timer = window.setInterval(() => {
+    if (view.value !== "game") return;
     if (stream?.readyState !== WebSocket.OPEN || ++polls >= 8) {
       polls = 0;
       refreshClock();
@@ -239,11 +331,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   clearInterval(timer);
-  clearTimeout(retry);
-  if (stream) {
-    stream.onclose = null;
-    stream.close();
-  }
+  disconnectStream();
   document.removeEventListener("visibilitychange", refreshClock);
   window.removeEventListener("keydown", exitMap);
 });
@@ -286,20 +374,49 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
 </script>
 <template>
   <TelegramLogin v-if="auth" :browser="auth === 'login'" @wiki="wiki = true" />
-  <main v-else-if="state && current" :class="{ full }">
+  <RoomCreator
+    v-else-if="view === 'create'"
+    @back="view = 'hub'"
+    @created="(code) => openRoom({ code, status: 'lobby' })"
+  />
+  <RoomLobby
+    v-else-if="view === 'lobby' && currentRoomCode"
+    :code="currentRoomCode"
+    @back="goHub"
+    @started="(code) => openRoom({ code, status: 'running' })"
+  />
+  <LobbyHub
+    v-else-if="view === 'hub' && me"
+    :me="me"
+    :invite-room-code="inviteRoomCode"
+    @open-room="openRoom"
+    @create="view = 'create'"
+    @wiki="wiki = true"
+    @logout="logout"
+    @clear-invite="
+      inviteRoomCode = '';
+      syncRoomUrl('');
+    "
+  />
+  <main v-else-if="view === 'game' && state && current" :class="{ full }">
     <header v-show="!full">
-      <strong v-if="!country"><Crown />Гегемония</strong>
-      <button
-        type="button"
-        v-else
-        class="title"
-        @click="
-          selected = country.capitalId || selected;
-          tab = 'Город';
-        "
-      >
-        <FlagMark :color="country.color" :pattern="country.flag" /><span>{{ country.name }}</span>
-      </button>
+      <div class="header-left">
+        <button type="button" class="hub-back-btn" title="К списку комнат" @click="goHub">
+          <ArrowLeft :size="16" /><span>Лобби</span>
+        </button>
+        <strong v-if="!country"><Crown />Гегемония</strong>
+        <button
+          type="button"
+          v-else
+          class="title"
+          @click="
+            selected = country.capitalId || selected;
+            tab = 'Город';
+          "
+        >
+          <FlagMark :color="country.color" :pattern="country.flag" /><span>{{ country.name }}</span>
+        </button>
+      </div>
       <div v-if="country" class="res">
         <span title="Золото"><Coins />{{ amount(country.gold) }}</span
         ><span title="Провизия"><Wheat />{{ amount(country.food) }}</span
@@ -314,6 +431,17 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
           @boundary="refreshClock"
         />
         <span v-else>День {{ state.tick }}</span>
+        <button
+          type="button"
+          class="wiki-btn"
+          title="Скопировать ссылку на комнату"
+          aria-label="Скопировать ссылку на комнату"
+          @click="copyCurrentRoomLink"
+        >
+          <Check v-if="copiedRoomLink" :size="16" /><Copy v-else :size="16" /><span>{{
+            copiedRoomLink ? "Скопировано" : "Ссылка"
+          }}</span>
+        </button>
         <button
           type="button"
           class="wiki-btn"

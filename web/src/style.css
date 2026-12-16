@@ -6,6 +6,8 @@
   --ink: #103443;
   --paper: #faf8ef;
   --gold: #f4c968;
+  --line: #d9d1bc;
+  --muted: #5a6c70;
   --serif: "Literata Variable", Georgia, serif;
 }
 * {
@@ -53,6 +55,29 @@ header {
   padding: 0 28px;
   color: var(--paper);
   border-bottom: 1px solid #ffffff25;
+}
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.hub-back-btn {
+  padding: 0 12px;
+  min-height: 36px;
+  border-radius: 8px;
+  background: #ffffff18;
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+}
+.hub-back-btn:hover {
+  background: #ffffff2c;
+}
+@media (max-width: 720px) {
+  .hub-back-btn span {
+    display: none;
+  }
 }
 strong {
   font: 600 23px var(--serif);

@@ -72,7 +72,7 @@ func (g turn) military() error {
 	if !pass && !amphibious && in.Units.Soldiers+in.Units.Tanks > 0 {
 		return conflict("На реке нужен мост.")
 	}
-	if in.Units.Cruisers > 0 && !amphibious && (g.s.land(in.ToID).Terrain != "coast" || g.s.land(in.FromID).Terrain != "coast" || in.Action == "assault") {
+	if in.Units.Cruisers > 0 && !amphibious && (g.s.land(g.ctx, in.ToID).Terrain != "coast" || g.s.land(g.ctx, in.FromID).Terrain != "coast" || in.Action == "assault") {
 		return conflict("Крейсеру нужен переход между портами (для десанта — с пехотой до 4 на крейсер).")
 	}
 	groups, err := g.forces(in.FromID)
@@ -125,8 +125,9 @@ func (g turn) military() error {
 		_ = g.row("SELECT name FROM countries WHERE id=$1", g.id).Scan(&attackerName)
 		_ = g.row("SELECT name FROM countries WHERE id=$1", target).Scan(&defenderName)
 		provName := fmt.Sprintf("земля №%d", in.ToID)
-		if in.ToID >= 1 && in.ToID <= len(g.s.Map.Provinces) {
-			provName = g.s.Map.Provinces[in.ToID-1].Name
+		rmMap := g.s.roomMap(g.ctx)
+		if in.ToID >= 1 && in.ToID <= len(rmMap.Provinces) {
+			provName = rmMap.Provinces[in.ToID-1].Name
 		}
 		var strength float64
 		for _, d := range defenders {
@@ -136,7 +137,7 @@ func (g turn) military() error {
 			}
 			strength += v
 		}
-		if g.s.land(in.ToID).Terrain == "hills" {
+		if g.s.land(g.ctx, in.ToID).Terrain == "hills" {
 			strength *= 1.25
 		}
 		// Amphibious landing adds coastal bombardment support from accompanying cruisers (4 power each).

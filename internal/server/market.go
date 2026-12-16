@@ -63,19 +63,25 @@ func currentPrices(ctx context.Context, q querier) (marketQuote, error) {
 }
 
 func (s *Server) orders(ctx context.Context, actor int64) (any, error) {
-	quote, err := currentPrices(ctx, s.Pool)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.Pool.Query(ctx, `SELECT id,country_id IS NOT DISTINCT FROM (SELECT country_id FROM members WHERE tg_id=$1),
+	var quote marketQuote
+	var items []order
+	err := s.queryRoom(ctx, func(tx pgx.Tx) error {
+		var err error
+		quote, err = currentPrices(ctx, tx)
+		if err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id,country_id IS NOT DISTINCT FROM (SELECT country_id FROM members WHERE tg_id=$1),
  side,resource,quantity,CASE WHEN unit_price>0 THEN unit_price WHEN resource='food' THEN 100 ELSE 300 END,expires_tick FROM market_orders WHERE status='open' ORDER BY id`, actor)
-	if err != nil {
-		return nil, err
-	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (order, error) {
-		var o order
-		err := row.Scan(&o.ID, &o.Mine, &o.Terms.Side, &o.Terms.Resource, &o.Terms.Quantity, &o.UnitPrice, &o.Expires)
-		return o, err
+		if err != nil {
+			return err
+		}
+		items, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (order, error) {
+			var o order
+			err := row.Scan(&o.ID, &o.Mine, &o.Terms.Side, &o.Terms.Resource, &o.Terms.Quantity, &o.UnitPrice, &o.Expires)
+			return o, err
+		})
+		return err
 	})
 	if items == nil {
 		items = []order{}

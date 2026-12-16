@@ -1,0 +1,595 @@
+<script setup lang="ts">
+import { ArrowLeft, Dices, Globe, Lock, RefreshCw } from "@lucide/vue";
+import { onMounted, ref, watch } from "vue";
+import {
+  createRoom,
+  type MapConfig,
+  type MapStats,
+  previewMap,
+  type RoomConfigInput,
+  type RoomDetail,
+  updateRoom,
+  type WaterMode,
+  type WorldMap,
+} from "./api";
+import MapPreviewCanvas from "./MapPreviewCanvas.vue";
+
+const props = defineProps<{
+  editing?: RoomDetail;
+}>();
+
+const emit = defineEmits<{
+  back: [];
+  created: [code: string];
+  updated: [];
+}>();
+
+const name = ref(props.editing?.name ?? "");
+const visibility = ref<"public" | "private">(props.editing?.visibility ?? "private");
+const maxPlayers = ref(props.editing?.maxPlayers ?? 12);
+const allowLateJoin = ref(props.editing?.allowLateJoin ?? false);
+const seasonDays = ref(props.editing?.seasonDays ?? 60);
+const tickIntervalMinutes = ref(props.editing?.tickIntervalMinutes ?? 180);
+const nightPause = ref(props.editing?.nightPause ?? true);
+
+const mapConfig = ref<MapConfig>(
+  props.editing?.mapConfig
+    ? { ...props.editing.mapConfig }
+    : {
+        seed: Math.floor(Math.random() * 900000) + 100000,
+        provinces: 100,
+        waterMode: "archipelago",
+        islandness: 45,
+        rivers: 35,
+        hills: 40,
+      },
+);
+
+const preview = ref<WorldMap | undefined>(props.editing?.map);
+const stats = ref<MapStats | undefined>(props.editing?.mapStats);
+const generating = ref(false);
+const saving = ref(false);
+const error = ref("");
+
+const waterModes: { id: WaterMode; label: string; hint: string }[] = [
+  { id: "landlocked", label: "Без моря", hint: "Единая суша и реки" },
+  { id: "continent", label: "Материк", hint: "Большая земля + берега" },
+  { id: "archipelago", label: "Архипелаг", hint: "Острова и проливы" },
+  { id: "islands", label: "Острова", hint: "Много мелких островов" },
+];
+
+const provincePresets = [40, 80, 120, 200, 320];
+const tickPresets = [
+  { label: "Классика · 3 ч", minutes: 180, night: true },
+  { label: "Ускоренная · 1 ч", minutes: 60, night: true },
+  { label: "Быстрая · 30 мин", minutes: 30, night: false },
+  { label: "Блиц · 5 мин", minutes: 5, night: false },
+];
+
+let previewTimer = 0;
+async function loadPreview() {
+  generating.value = true;
+  error.value = "";
+  try {
+    const res = await previewMap(mapConfig.value);
+    mapConfig.value.seed = res.config.seed;
+    preview.value = res.map;
+    stats.value = res.stats;
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось сгенерировать карту.";
+  } finally {
+    generating.value = false;
+  }
+}
+
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = window.setTimeout(loadPreview, 220);
+}
+
+function rerollSeed() {
+  mapConfig.value.seed = Math.floor(Math.random() * 9000000) + 100000;
+  loadPreview();
+}
+
+function applyTickPreset(minutes: number, night: boolean) {
+  tickIntervalMinutes.value = minutes;
+  nightPause.value = night;
+}
+
+watch(
+  () => [
+    mapConfig.value.provinces,
+    mapConfig.value.waterMode,
+    mapConfig.value.islandness,
+    mapConfig.value.rivers,
+    mapConfig.value.hills,
+  ],
+  schedulePreview,
+);
+
+onMounted(() => {
+  if (!preview.value) {
+    loadPreview();
+  }
+});
+
+async function submit() {
+  const trimmed = name.value.trim();
+  if (trimmed.length < 2 || trimmed.length > 64) {
+    error.value = "Введите название комнаты (от 2 до 64 символов).";
+    return;
+  }
+  if (tickIntervalMinutes.value < 1 || tickIntervalMinutes.value > 1440) {
+    error.value = "Интервал тика должен быть от 1 до 1440 минут.";
+    return;
+  }
+  saving.value = true;
+  error.value = "";
+  const payload: RoomConfigInput = {
+    name: trimmed,
+    visibility: visibility.value,
+    maxPlayers: maxPlayers.value,
+    allowLateJoin: allowLateJoin.value,
+    seasonDays: seasonDays.value,
+    tickIntervalMinutes: tickIntervalMinutes.value,
+    nightPause: nightPause.value,
+    mapConfig: { ...mapConfig.value },
+  };
+  try {
+    if (props.editing) {
+      await updateRoom(props.editing.code, payload);
+      emit("updated");
+    } else {
+      const res = await createRoom(payload);
+      emit("created", res.code);
+    }
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось сохранить комнату.";
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+<template>
+  <div class="creator-shell">
+    <div class="creator-top">
+      <button type="button" class="back-btn" @click="emit('back')">
+        <ArrowLeft :size="16" /> {{ editing ? "Назад в лобби" : "К списку комнат" }}
+      </button>
+      <h1>{{ editing ? "Настройки и карта комнаты" : "Новая комната" }}</h1>
+    </div>
+
+    <div class="creator-grid">
+      <form class="creator-form" @submit.prevent="submit">
+        <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+
+        <section class="card">
+          <h2>Комната</h2>
+          <label class="field">
+            <span>Название</span>
+            <input v-model="name" type="text" maxlength="64" placeholder="Название партии" required>
+          </label>
+
+          <div class="field">
+            <span>Доступ</span>
+            <div class="seg">
+              <button
+                type="button"
+                :class="{ active: visibility === 'private' }"
+                @click="visibility = 'private'"
+              >
+                <Lock :size="15" /> Приватная (по ссылке)
+              </button>
+              <button
+                type="button"
+                :class="{ active: visibility === 'public' }"
+                @click="visibility = 'public'"
+              >
+                <Globe :size="15" /> Публичная (в списке)
+              </button>
+            </div>
+          </div>
+
+          <div class="row-2">
+            <label class="field">
+              <span>Макс. игроков</span>
+              <input v-model.number="maxPlayers" type="number" min="2" max="64">
+            </label>
+            <label class="field">
+              <span>Дней в сезоне</span>
+              <input v-model.number="seasonDays" type="number" min="5" max="365">
+            </label>
+          </div>
+
+          <label class="check-row">
+            <input v-model="allowLateJoin" type="checkbox">
+            <span>Разрешить вход новым игрокам после старта</span>
+          </label>
+        </section>
+
+        <section class="card">
+          <h2>Скорость игры (тик)</h2>
+          <div class="presets">
+            <button
+              v-for="p in tickPresets"
+              :key="p.label"
+              type="button"
+              :class="{ active: tickIntervalMinutes === p.minutes && nightPause === p.night }"
+              @click="applyTickPreset(p.minutes, p.night)"
+            >
+              {{ p.label }}
+            </button>
+          </div>
+          <div class="row-2">
+            <label class="field">
+              <span>Свой интервал (минут)</span>
+              <input v-model.number="tickIntervalMinutes" type="number" min="1" max="1440">
+            </label>
+            <label class="check-row align-end">
+              <input v-model="nightPause" type="checkbox">
+              <span>Ночная пауза (00:00–09:00 МСК)</span>
+            </label>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Генератор карты</h2>
+            <button type="button" class="mini-btn" :disabled="generating" @click="rerollSeed">
+              <Dices :size="15" /> Случайная карта
+            </button>
+          </div>
+
+          <div class="field">
+            <span>Тип карты</span>
+            <div class="mode-grid">
+              <button
+                v-for="m in waterModes"
+                :key="m.id"
+                type="button"
+                :class="{ active: mapConfig.waterMode === m.id }"
+                @click="mapConfig.waterMode = m.id"
+              >
+                <strong>{{ m.label }}</strong>
+                <small>{{ m.hint }}</small>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="label-row">
+              <span>Количество провинций</span>
+              <strong>{{ mapConfig.provinces }}</strong>
+            </div>
+            <div class="presets">
+              <button
+                v-for="n in provincePresets"
+                :key="n"
+                type="button"
+                :class="{ active: mapConfig.provinces === n }"
+                @click="mapConfig.provinces = n"
+              >
+                {{ n }}
+              </button>
+            </div>
+            <input v-model.number="mapConfig.provinces" type="range" min="24" max="400" step="2">
+          </div>
+
+          <div v-if="mapConfig.waterMode !== 'landlocked'" class="field">
+            <div class="label-row">
+              <span>Островность</span>
+              <strong>{{ mapConfig.islandness }}%</strong>
+            </div>
+            <input v-model.number="mapConfig.islandness" type="range" min="0" max="100" step="5">
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <div class="label-row">
+                <span>Реки</span>
+                <strong>{{ mapConfig.rivers }}%</strong>
+              </div>
+              <input v-model.number="mapConfig.rivers" type="range" min="0" max="100" step="5">
+            </div>
+            <div class="field">
+              <div class="label-row">
+                <span>Холмы</span>
+                <strong>{{ mapConfig.hills }}%</strong>
+              </div>
+              <input v-model.number="mapConfig.hills" type="range" min="0" max="100" step="5">
+            </div>
+          </div>
+
+          <div class="seed-row">
+            <label class="field">
+              <span>Сид карты</span>
+              <input v-model.number="mapConfig.seed" type="number" min="1" @change="loadPreview">
+            </label>
+            <button type="button" class="mini-btn" :disabled="generating" @click="loadPreview">
+              <RefreshCw :size="15" /> Обновить
+            </button>
+          </div>
+        </section>
+
+        <button type="submit" class="primary-cta" :disabled="saving || generating">
+          {{ saving ? "Сохраняем…" : editing ? "Сохранить изменения" : "Создать комнату" }}
+        </button>
+      </form>
+
+      <aside class="creator-preview">
+        <div class="preview-box">
+          <MapPreviewCanvas :map="preview" :water-mode="mapConfig.waterMode" :loading="generating" />
+        </div>
+        <div v-if="stats" class="stats-bar">
+          <div><strong>{{ stats.provinces }}</strong><span>провинций</span></div>
+          <div>
+            <strong>{{ stats.islands }}</strong
+            ><span>{{ stats.islands === 1 ? "материк" : "островов" }}</span>
+          </div>
+          <div><strong>{{ stats.coast }}</strong><span>побережий</span></div>
+          <div><strong>{{ stats.hills }}</strong><span>холмов</span></div>
+          <div><strong>{{ stats.rivers }}</strong><span>рек</span></div>
+          <div><strong>{{ stats.special }}</strong><span>бонусных</span></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</template>
+<style scoped>
+.creator-shell {
+  min-height: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 20px clamp(16px, 3vw, 36px) 40px;
+}
+.creator-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.creator-top h1 {
+  margin: 0;
+  font: 600 clamp(22px, 3vw, 30px) / 1.2 var(--serif);
+}
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #fffdf7;
+  color: var(--ink);
+  font-weight: 500;
+}
+.creator-grid {
+  display: grid;
+  grid-template-columns: minmax(340px, 470px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.creator-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.card {
+  background: #fffdf7;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.card h2 {
+  margin: 0;
+  font: 600 17px / 1.25 var(--serif);
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.field > span,
+.label-row {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-weight: 500;
+}
+.label-row strong {
+  color: var(--ink);
+  font: 600 14px / 1.2 inherit;
+  font-variant-numeric: tabular-nums;
+}
+input[type="text"],
+input[type="number"] {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+}
+input[type="range"] {
+  width: 100%;
+  accent-color: #154d5c;
+}
+.row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.seg button,
+.presets button,
+.mode-grid button {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition:
+    background 0.15s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 0.15s;
+}
+.seg button.active,
+.presets button.active,
+.mode-grid button.active {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.mode-grid button {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 8px 12px;
+  gap: 4px;
+}
+.mode-grid button strong {
+  font: 600 13px / 1.2 inherit;
+}
+.mode-grid button small {
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.78;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.align-end {
+  align-self: end;
+  padding-bottom: 8px;
+}
+.seed-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+.mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 550;
+}
+.primary-cta {
+  padding: 12px 20px;
+  border-radius: 8px;
+  border: none;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 15px;
+  font-weight: 600;
+  transition:
+    background 0.15s cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 0.1s;
+}
+.primary-cta:hover:not(:disabled) {
+  background: #174959;
+}
+.primary-cta:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.primary-cta:disabled {
+  opacity: 0.6;
+}
+.form-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f9e2df;
+  color: #8f261b;
+  font-size: 14px;
+}
+.creator-preview {
+  position: sticky;
+  top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.preview-box {
+  height: clamp(380px, 68dvh, 700px);
+}
+.stats-bar {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  background: #fffdf7;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.stats-bar div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.stats-bar strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.stats-bar span {
+  font-size: 11px;
+  color: var(--muted);
+}
+@media (max-width: 960px) {
+  .creator-grid {
+    grid-template-columns: 1fr;
+  }
+  .creator-preview {
+    position: static;
+    order: -1;
+  }
+  .preview-box {
+    height: 360px;
+  }
+  .stats-bar {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+</style>

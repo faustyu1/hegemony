@@ -3,6 +3,9 @@ package migrations
 import (
 	"context"
 	_ "embed"
+	"errors"
+	"regexp"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -39,6 +42,14 @@ var decline string
 
 //go:embed 011_gameplay_v2.sql
 var gameplayV2 string
+
+//go:embed 012_rooms.sql
+var roomsSchema string
+
+//go:embed room_schema.sql
+var roomTemplate string
+
+var validSchemaName = regexp.MustCompile(`^room_[0-9]+$`)
 
 func Init(ctx context.Context, p *pgxpool.Pool) (world.Map, error) {
 	var m world.Map
@@ -91,7 +102,7 @@ func Init(ctx context.Context, p *pgxpool.Pool) (world.Map, error) {
 				return err
 			}
 		}
-		for index, script := range []string{admin, revision, clock, campaign, rules, decline, gameplayV2} {
+		for index, script := range []string{admin, revision, clock, campaign, rules, decline, gameplayV2, roomsSchema} {
 			tag, err = tx.Exec(ctx, "INSERT INTO schema_versions VALUES($1) ON CONFLICT DO NOTHING", index+5)
 			if err != nil {
 				return err
@@ -105,4 +116,46 @@ func Init(ctx context.Context, p *pgxpool.Pool) (world.Map, error) {
 		return nil
 	})
 	return m, err
+}
+
+// CreateRoomSchema provisions an isolated PostgreSQL schema for a started room.
+func CreateRoomSchema(ctx context.Context, tx pgx.Tx, schemaName string, m world.Map, seasonDays, tickIntervalMinutes int, nightPause bool, nextTickAt time.Time) error {
+	if !validSchemaName.MatchString(schemaName) {
+		return errors.New("invalid room schema name")
+	}
+	if _, err := tx.Exec(ctx, "CREATE SCHEMA "+schemaName); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "SET LOCAL search_path TO "+schemaName+", public"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, roomTemplate); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO world(geography, season_end_tick, tick_interval_minutes, night_pause, next_tick_at) VALUES($1,$2,$3,$4,$5)`,
+		m, seasonDays, tickIntervalMinutes, nightPause, nextTickAt); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO provinces(id) SELECT generate_series(1,$1::integer)", len(m.Provinces)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO frontiers(a,b,river)
+		SELECT (edge->>'a')::int, (edge->>'b')::int, (edge->>'river')::boolean
+		FROM world, jsonb_array_elements(geography->'borders') edge`); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "SET LOCAL search_path TO public")
+	return err
+}
+
+// DropRoomSchema removes a room's isolated PostgreSQL schema if present.
+func DropRoomSchema(ctx context.Context, tx pgx.Tx, schemaName string) error {
+	if schemaName == "" {
+		return nil
+	}
+	if !validSchemaName.MatchString(schemaName) {
+		return errors.New("invalid room schema name")
+	}
+	_, err := tx.Exec(ctx, "DROP SCHEMA IF EXISTS "+schemaName+" CASCADE")
+	return err
 }

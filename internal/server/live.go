@@ -7,10 +7,12 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 	"github.com/robfig/cron/v3"
 	"golang.org/x/sync/singleflight"
@@ -18,14 +20,109 @@ import (
 	"hegemony/internal/world"
 )
 
+type roomChannel struct {
+	listeners map[chan int64]struct{}
+	revision  int64
+}
+
 type Hub struct {
 	mu        sync.Mutex
 	listeners map[chan int64]struct{}
+	rooms     map[int64]*roomChannel
 	revision  int64
 	images    singleflight.Group
 }
 
-func newHub() *Hub { return &Hub{listeners: map[chan int64]struct{}{}} }
+func newHub() *Hub {
+	return &Hub{
+		listeners: map[chan int64]struct{}{},
+		rooms:     map[int64]*roomChannel{},
+	}
+}
+
+func (h *Hub) broadcastRoom(roomID, revision int64) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	rc := h.rooms[roomID]
+	if rc == nil {
+		rc = &roomChannel{listeners: map[chan int64]struct{}{}, revision: revision}
+		h.rooms[roomID] = rc
+		return true
+	}
+	if rc.revision == revision {
+		return false
+	}
+	rc.revision = revision
+	for ch := range rc.listeners {
+		select {
+		case ch <- revision:
+		default:
+		}
+	}
+	return true
+}
+
+func (s *Server) liveRoom(w http.ResponseWriter, r *http.Request) {
+	if s.Hub == nil {
+		http.Error(w, "offline", 503)
+		return
+	}
+	rm, err := s.loadRoom(r.Context(), r.PathValue("code"))
+	if err != nil {
+		http.Error(w, "not found", 404)
+		return
+	}
+	var currentRev int64
+	_ = s.Pool.QueryRow(r.Context(), "SELECT revision FROM public.rooms WHERE id=$1", rm.ID).Scan(&currentRev)
+	socket, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer socket.CloseNow()
+	ctx := socket.CloseRead(r.Context())
+	h := s.Hub
+	updates := make(chan int64, 1)
+	h.mu.Lock()
+	rc := h.rooms[rm.ID]
+	if rc == nil {
+		rc = &roomChannel{listeners: map[chan int64]struct{}{}, revision: currentRev}
+		h.rooms[rm.ID] = rc
+	} else if currentRev > rc.revision {
+		rc.revision = currentRev
+	}
+	rc.listeners[updates] = struct{}{}
+	updates <- rc.revision
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		if rc := h.rooms[rm.ID]; rc != nil {
+			delete(rc.listeners, updates)
+			if len(rc.listeners) == 0 {
+				delete(h.rooms, rm.ID)
+			}
+		}
+		h.mu.Unlock()
+	}()
+	ping := time.NewTicker(20 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ping.C:
+			timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err = socket.Ping(timeout)
+			cancel()
+		case rev := <-updates:
+			timeout, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err = socket.Write(timeout, websocket.MessageText, []byte(fmt.Sprintf(`{"revision":%d}`, rev)))
+			cancel()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
 func (h *Hub) broadcast(revision int64) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -124,13 +221,21 @@ func (s *Server) publicMap(ctx context.Context, image bool) ([]byte, error) {
 	var rev int64
 	var paused bool
 	var next time.Time
-	if err := s.Pool.QueryRow(ctx, "SELECT revision,paused,next_tick_at FROM world").Scan(&rev, &paused, &next); err != nil {
+	rm := roomFrom(ctx)
+	nightPause := true
+	if rm != nil {
+		nightPause = rm.NightPause
+	}
+	err := s.queryRoom(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT revision,paused,next_tick_at FROM world").Scan(&rev, &paused, &next)
+	})
+	if err != nil {
 		return nil, err
 	}
-	version := fmt.Sprintf("v3-%d-%s", rev, status(s.now(), next, paused).Phase)
-	key := "map:state:json"
+	version := fmt.Sprintf("v3-%d-%s", rev, statusWithNight(s.now(), next, paused, nightPause).Phase)
+	key := s.roomCacheKey(ctx, "map:state:json")
 	if image {
-		key = "map:image:latest"
+		key = s.roomCacheKey(ctx, "map:image:latest")
 	}
 	if s.Cache != nil {
 		values, err := s.Cache.MGet(ctx, key+":version", key).Result()
@@ -138,6 +243,7 @@ func (s *Server) publicMap(ctx context.Context, image bool) ([]byte, error) {
 			return []byte(values[1].(string)), nil
 		}
 	}
+	rmMap := s.roomMap(ctx)
 	makeMap := func() (any, error) {
 		snap, err := s.snapshot(ctx, 0, false)
 		if err != nil {
@@ -149,7 +255,7 @@ func (s *Server) publicMap(ctx context.Context, image bool) ([]byte, error) {
 		}
 		v := fmt.Sprintf("v3-%d-%s", snap.Revision, snap.Clock.Phase)
 		if s.Cache != nil {
-			s.Cache.MSet(ctx, "map:state:json", stateJSON, "map:state:json:version", v)
+			s.Cache.MSet(ctx, s.roomCacheKey(ctx, "map:state:json"), stateJSON, s.roomCacheKey(ctx, "map:state:json:version"), v)
 		}
 		if !image {
 			return stateJSON, nil
@@ -168,17 +274,16 @@ func (s *Server) publicMap(ctx context.Context, image bool) ([]byte, error) {
 			}
 			marks[p.ID] = render.Mark{RuinColor: flag, Color: p.OwnerColor, Colony: colors[p.Colony], Capital: p.Capital, Port: p.Port, Radiation: p.Radiation > 0}
 		}
-		data, err := render.PNG(world.Map{Provinces: s.Map.Provinces, Borders: snap.Borders}, marks)
+		data, err := render.PNG(world.Map{Provinces: rmMap.Provinces, Borders: snap.Borders}, marks)
 		if err != nil {
 			return nil, err
 		}
 		if s.Cache != nil {
-			s.Cache.MSet(ctx, "map:image:latest", data, "map:image:latest:version", v)
+			s.Cache.MSet(ctx, s.roomCacheKey(ctx, "map:image:latest"), data, s.roomCacheKey(ctx, "map:image:latest:version"), v)
 		}
 		return data, nil
 	}
 	var v any
-	var err error
 	if s.Hub != nil {
 		v, err, _ = s.Hub.images.Do(key+version, makeMap)
 	} else {
@@ -190,8 +295,33 @@ func (s *Server) publicMap(ctx context.Context, image bool) ([]byte, error) {
 	return v.([]byte), nil
 }
 func (s *Server) mapHandler(w http.ResponseWriter, r *http.Request) {
-	image := r.URL.Path == "/api/v1/map.png"
-	data, err := s.publicMap(r.Context(), image)
+	image := strings.HasSuffix(r.URL.Path, "/map.png")
+	ctx := r.Context()
+	if code := r.PathValue("code"); code != "" {
+		rm, err := s.loadRoom(ctx, code)
+		if err != nil {
+			http.Error(w, "not found", 404)
+			return
+		}
+		if rm.Status == "lobby" {
+			if image {
+				data, err := render.PNG(rm.Map, map[int]render.Mark{})
+				if err != nil {
+					http.Error(w, "map unavailable", 503)
+					return
+				}
+				w.Header().Set("Content-Type", "image/png")
+				w.Header().Set("Cache-Control", "no-cache")
+				w.Write(data)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(rm.Map)
+			return
+		}
+		ctx = withRoom(ctx, rm)
+	}
+	data, err := s.publicMap(ctx, image)
 	if err != nil {
 		http.Error(w, "map unavailable", 503)
 		return

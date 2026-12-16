@@ -118,7 +118,12 @@ func (s *Server) administer(ctx context.Context, actor, key string, raw []byte) 
 	}
 	cmd.Reason = strings.TrimSpace(cmd.Reason)
 	hash := sha256.Sum256(raw)
+	rm := roomFrom(ctx)
+	var newRev int64
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := s.setRoomPath(ctx, tx); err != nil {
+			return err
+		}
 		var paused, finished bool
 		var next time.Time
 		if err := tx.QueryRow(ctx, "SELECT tick,paused,next_tick_at,final_ranking IS NOT NULL FROM world FOR UPDATE").Scan(&out.Tick, &paused, &next, &finished); err != nil {
@@ -142,7 +147,13 @@ func (s *Server) administer(ctx context.Context, actor, key string, raw []byte) 
 			return problem{"stale_tick", "День изменился. Обновите панель.", 409}
 		}
 		now := s.now()
-		phase := status(now, next, paused)
+		tickInterval := 180
+		nightPause := true
+		if rm != nil {
+			tickInterval = rm.TickIntervalMinutes
+			nightPause = rm.NightPause
+		}
+		phase := statusWithNight(now, next, paused, nightPause)
 		scheduled := actor == "scheduler"
 		at := now
 		if scheduled {
@@ -154,7 +165,7 @@ func (s *Server) administer(ctx context.Context, actor, key string, raw []byte) 
 			if phase.Phase == "processing" {
 				return phase.blocked()
 			}
-			if now.Hour() < 9 && cmd.Action != "pause" && cmd.Action != "resume" && cmd.Action != "finish" {
+			if nightPause && now.Hour() < 9 && cmd.Action != "pause" && cmd.Action != "resume" && cmd.Action != "finish" {
 				return clockState{Phase: "night"}.blocked()
 			}
 		}
@@ -179,7 +190,7 @@ func (s *Server) administer(ctx context.Context, actor, key string, raw []byte) 
 			}
 		case "pause", "resume":
 			if cmd.Action == "resume" && paused {
-				next = nextSlot(now)
+				next = nextSlotWithInterval(now, tickInterval, nightPause)
 			}
 			_, err = tx.Exec(ctx, "UPDATE world SET paused=$1,next_tick_at=$2", cmd.Action == "pause", next)
 		case "advance":
@@ -194,7 +205,7 @@ func (s *Server) administer(ctx context.Context, actor, key string, raw []byte) 
 				return err
 			}
 			if scheduled {
-				next = nextSlot(at)
+				next = nextSlotWithInterval(at, tickInterval, nightPause)
 			}
 			if err = s.advance(ctx, tx, out.Tick, at); err != nil {
 				return err
@@ -242,9 +253,31 @@ func (s *Server) administer(ctx context.Context, actor, key string, raw []byte) 
 		if err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `INSERT INTO admin_actions(actor,request_key,fingerprint,tick,action,country_id,details,backup)
-   VALUES($1,$2,$3,$4,$5,NULLIF($6::bigint,0),$7,NULLIF($8,'')) RETURNING id`, actor, key, hash[:], out.Tick, cmd.Action, cmd.CountryID, cmd, out.Backup).Scan(&out.ID)
+		if err := tx.QueryRow(ctx, `INSERT INTO admin_actions(actor,request_key,fingerprint,tick,action,country_id,details,backup)
+   VALUES($1,$2,$3,$4,$5,NULLIF($6::bigint,0),$7,NULLIF($8,'')) RETURNING id`, actor, key, hash[:], out.Tick, cmd.Action, cmd.CountryID, cmd, out.Backup).Scan(&out.ID); err != nil {
+			return err
+		}
+		if rm != nil {
+			var curTick int64
+			var curPaused, nowFinished bool
+			var curNext time.Time
+			if err := tx.QueryRow(ctx, "SELECT tick,paused,next_tick_at,revision,final_ranking IS NOT NULL FROM world").Scan(&curTick, &curPaused, &curNext, &newRev, &nowFinished); err != nil {
+				return err
+			}
+			newStatus := "running"
+			if nowFinished {
+				newStatus = "finished"
+			}
+			_, err = tx.Exec(ctx, `UPDATE public.rooms SET tick=$2, paused=$3, next_tick_at=$4, revision=$5, status=$6,
+				finished_at=CASE WHEN $6='finished' AND finished_at IS NULL THEN now() ELSE finished_at END
+				WHERE id=$1`, rm.ID, curTick, curPaused, curNext, newRev, newStatus)
+			return err
+		}
+		return nil
 	})
+	if err == nil && rm != nil && newRev > 0 && s.Hub != nil {
+		s.Hub.broadcastRoom(rm.ID, newRev)
+	}
 	return out, err
 }
 

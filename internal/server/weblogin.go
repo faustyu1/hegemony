@@ -28,6 +28,7 @@ const (
 )
 
 var validInvite = regexp.MustCompile("^(join_)?[a-f0-9]{32}$")
+var validRoomCode = regexp.MustCompile("^[a-z0-9]{6,16}$")
 
 type Website struct {
 	config   oauth2.Config
@@ -95,9 +96,13 @@ func (s *Server) auth(w http.ResponseWriter, r *http.Request) {
 		if !validInvite.MatchString(invite) {
 			invite = ""
 		}
+		roomCode := strings.ToLower(strings.TrimSpace(q.Get("room")))
+		if !validRoomCode.MatchString(roomCode) {
+			roomCode = ""
+		}
 		_, err := s.Pool.Exec(ctx, `WITH expired AS (DELETE FROM web_logins WHERE expires_at<=$5),
    stale AS (DELETE FROM web_sessions WHERE expires_at<=$5)
-   INSERT INTO web_logins(digest,browser,verifier,invite,expires_at) VALUES($1,$2,$3,$4,$6)`, digest(state), digest(browser), verifier, invite, now, now.Add(loginLife))
+   INSERT INTO web_logins(digest,browser,verifier,invite,room_code,expires_at) VALUES($1,$2,$3,$4,$7,$6)`, digest(state), digest(browser), verifier, invite, now, now.Add(loginLife), roomCode)
 		if err != nil {
 			w.WriteHeader(503)
 			return
@@ -109,19 +114,22 @@ func (s *Server) auth(w http.ResponseWriter, r *http.Request) {
 			log.Printf("weblogin callback oauth error: %s (%s)", oauthErr, q.Get("error_description"))
 		}
 		browser, err := r.Cookie(loginCookie)
-		var verifier, invite string
+		var verifier, invite, roomCode string
 		if err != nil || q.Get("state") == "" {
 			log.Printf("weblogin callback missing cookie or state: cookie_err=%v has_state=%v", err, q.Get("state") != "")
 			http.Redirect(w, r, "/?login=failed", http.StatusSeeOther)
 			return
 		}
-		if err := s.Pool.QueryRow(ctx, `DELETE FROM web_logins WHERE digest=$1 AND browser=$2 AND expires_at>$3 RETURNING verifier,invite`, digest(q.Get("state")), digest(browser.Value), now).Scan(&verifier, &invite); err != nil {
+		if err := s.Pool.QueryRow(ctx, `DELETE FROM web_logins WHERE digest=$1 AND browser=$2 AND expires_at>$3 RETURNING verifier,invite,room_code`, digest(q.Get("state")), digest(browser.Value), now).Scan(&verifier, &invite, &roomCode); err != nil {
 			log.Printf("weblogin callback state lookup failed: %v", err)
 			http.Redirect(w, r, "/?login=failed", http.StatusSeeOther)
 			return
 		}
 		browserCookie(w, loginCookie, "", -time.Second)
 		dest := url.Values{}
+		if roomCode != "" {
+			dest.Set("room", roomCode)
+		}
 		if invite != "" {
 			dest.Set("join", invite)
 		}
@@ -158,7 +166,9 @@ func (s *Server) openSession(ctx context.Context, code, verifier string) string 
 		return ""
 	}
 	var claims struct {
-		ID json.RawMessage `json:"id"`
+		ID       json.RawMessage `json:"id"`
+		Name     string          `json:"name"`
+		Username string          `json:"preferred_username"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		log.Printf("weblogin id_token decode failed: %v", err)
@@ -184,6 +194,16 @@ func (s *Server) openSession(ctx context.Context, code, verifier string) string 
 	if err != nil {
 		log.Printf("weblogin linkedProfile failed: %v", err)
 		return ""
+	}
+	displayName := strings.TrimSpace(claims.Name)
+	if displayName == "" && claims.Username != "" {
+		displayName = "@" + strings.TrimPrefix(strings.TrimSpace(claims.Username), "@")
+	}
+	if displayName != "" {
+		if len([]rune(displayName)) > 48 {
+			displayName = string([]rune(displayName)[:48])
+		}
+		_, _ = s.Pool.Exec(ctx, "UPDATE profiles SET display_name=$2 WHERE id=$1", actor, displayName)
 	}
 	value := rand.Text() + rand.Text()
 	if _, err = s.Pool.Exec(ctx, "INSERT INTO web_sessions(digest,actor,expires_at) VALUES($1,$2,$3)", digest(value), actor, now.Add(sessionLife)); err != nil {

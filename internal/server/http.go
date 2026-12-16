@@ -53,6 +53,26 @@ func (s *Server) profile(w http.ResponseWriter, r *http.Request, create bool) (i
 
 var commandKey = regexp.MustCompile("^[a-zA-Z0-9_-]{8,80}$")
 
+func (s *Server) jsonEndpoint(fn func(http.ResponseWriter, *http.Request) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		v, err := fn(w, r)
+		if err != nil {
+			p, ok := err.(problem)
+			if !ok {
+				log.Printf("request %s %s: %v", r.Method, r.URL.Path, err)
+				p = problem{"unavailable", "Сервер занят. Повторите запрос.", 503}
+			}
+			w.WriteHeader(p.Status)
+			v = p
+		}
+		if v != nil {
+			json.NewEncoder(w).Encode(v)
+		}
+	}
+}
+
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/auth/telegram", s.auth)
@@ -61,32 +81,58 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/map.png", s.mapHandler)
 	mux.HandleFunc("GET /api/v1/map", s.mapHandler)
 	mux.HandleFunc("GET /api/v1/live", s.live)
-	routes := map[string]string{"GET /api/v1/health": "health", "GET /api/v1/state": "state", "POST /api/v1/countries": "found", "POST /api/v1/provinces/{id}/build": "build", "PUT /api/v1/country/policy": "policy"}
-	routes["GET /api/v1/market/orders"] = "orders"
-	routes["POST /api/v1/market/orders"] = "order"
-	routes["POST /api/v1/market/orders/{id}/decision"] = "cancel"
+
+	// Lobby & room management routes.
+	mux.HandleFunc("GET /api/v1/me", s.jsonEndpoint(s.handleMe))
+	mux.HandleFunc("GET /api/v1/rooms", s.jsonEndpoint(s.handleRoomsList))
+	mux.HandleFunc("POST /api/v1/rooms", s.jsonEndpoint(s.handleRoomCreate))
+	mux.HandleFunc("POST /api/v1/maps/preview", s.jsonEndpoint(s.handleMapPreview))
+	mux.HandleFunc("GET /api/v1/rooms/by-code/{code}/preview", s.jsonEndpoint(s.handleRoomPreviewByCode))
+	mux.HandleFunc("GET /api/v1/rooms/{code}", s.jsonEndpoint(s.handleRoomDetail))
+	mux.HandleFunc("PATCH /api/v1/rooms/{code}", s.jsonEndpoint(s.handleRoomUpdate))
+	mux.HandleFunc("POST /api/v1/rooms/{code}/join", s.jsonEndpoint(s.handleRoomJoin))
+	mux.HandleFunc("POST /api/v1/rooms/{code}/leave", s.jsonEndpoint(s.handleRoomLeave))
+	mux.HandleFunc("POST /api/v1/rooms/{code}/kick", s.jsonEndpoint(s.handleRoomKick))
+	mux.HandleFunc("POST /api/v1/rooms/{code}/start", s.jsonEndpoint(s.handleRoomStart))
+	mux.HandleFunc("DELETE /api/v1/rooms/{code}", s.jsonEndpoint(s.handleRoomDelete))
+	mux.HandleFunc("GET /api/v1/rooms/{code}/live", s.liveRoom)
+	mux.HandleFunc("GET /api/v1/rooms/{code}/map.png", s.mapHandler)
+	mux.HandleFunc("GET /api/v1/rooms/{code}/map", s.mapHandler)
+
+	routes := map[string]string{
+		"GET /health":                          "health",
+		"GET /state":                           "state",
+		"POST /countries":                      "found",
+		"POST /provinces/{id}/build":           "build",
+		"PUT /country/policy":                  "policy",
+		"GET /market/orders":                   "orders",
+		"POST /market/orders":                  "order",
+		"POST /market/orders/{id}/decision":    "cancel",
+	}
 	for route, name := range campaignRoutes {
-		method, path, _ := strings.Cut(route, " ")
-		routes[method+" /api/v1"+path] = name
+		routes[route] = name
 	}
 	for route, action := range routes {
-		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			v, err := s.handle(w, r, action)
-			if err != nil {
-				p, ok := err.(problem)
-				if !ok {
-					log.Printf("request %s: %v", action, err)
-					p = problem{"unavailable", "Сервер занят. Повторите запрос.", 503}
+		method, path, _ := strings.Cut(route, " ")
+		action := action
+		// Legacy global path (kept for backwards compatibility & existing tests).
+		mux.HandleFunc(method+" /api/v1"+path, s.jsonEndpoint(func(w http.ResponseWriter, r *http.Request) (any, error) {
+			return s.handle(w, r, action)
+		}))
+		// Room-scoped path.
+		if action != "health" {
+			mux.HandleFunc(method+" /api/v1/rooms/{code}"+path, s.jsonEndpoint(func(w http.ResponseWriter, r *http.Request) (any, error) {
+				rm, err := s.loadRoom(r.Context(), r.PathValue("code"))
+				if err != nil {
+					return nil, err
 				}
-				w.WriteHeader(p.Status)
-				v = p
-			}
-			if v != nil {
-				json.NewEncoder(w).Encode(v)
-			}
-		})
+				if rm.Status == "lobby" {
+					return nil, problem{"not_started", "Игра в этой комнате ещё не началась.", 409}
+				}
+				r = r.WithContext(withRoom(r.Context(), rm))
+				return s.handle(w, r, action)
+			}))
+		}
 	}
 	return mux
 }
@@ -100,6 +146,15 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, action string) (
 	if err != nil {
 		return nil, err
 	}
+	if rm := roomFrom(ctx); rm != nil {
+		var isMember bool
+		if err := s.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM public.room_members WHERE room_id=$1 AND actor=$2)", rm.ID, actor).Scan(&isMember); err != nil {
+			return nil, err
+		}
+		if !isMember {
+			return nil, problem{"not_member", "Вы не состоите в этой комнате.", 403}
+		}
+	}
 	if r.Method == "GET" && action != "state" && action != "orders" {
 		return s.campaignRead(ctx, actor, action)
 	}
@@ -110,17 +165,27 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, action string) (
 		passive := r.URL.Query().Get("passive") == "true"
 		now := s.now()
 		w.Header().Set("X-Server-Time", strconv.FormatInt(now.UnixMilli(), 10))
+		rm := roomFrom(ctx)
+		nightPause := true
+		roomTag := int64(0)
+		if rm != nil {
+			nightPause = rm.NightPause
+			roomTag = rm.ID
+		}
 		tag := func(revision int64, phase string) string {
-			return fmt.Sprintf(`"world-%d-%d-%s"`, actor, revision, phase)
+			return fmt.Sprintf(`"world-%d-%d-%d-%s"`, roomTag, actor, revision, phase)
 		}
 		if prev := r.Header.Get("If-None-Match"); passive && prev != "" {
 			var revision int64
 			var next time.Time
 			var paused bool
-			if err := s.Pool.QueryRow(ctx, "SELECT revision,next_tick_at,paused FROM world").Scan(&revision, &next, &paused); err != nil {
+			err := s.queryRoom(ctx, func(tx pgx.Tx) error {
+				return tx.QueryRow(ctx, "SELECT revision,next_tick_at,paused FROM world").Scan(&revision, &next, &paused)
+			})
+			if err != nil {
 				return nil, err
 			}
-			if prev == tag(revision, status(now, next, paused).Phase) {
+			if prev == tag(revision, statusWithNight(now, next, paused, nightPause).Phase) {
 				w.Header().Set("ETag", prev)
 				w.WriteHeader(http.StatusNotModified)
 				return nil, nil

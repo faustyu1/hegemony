@@ -71,19 +71,35 @@ type state struct {
 }
 
 func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state, error) {
-	out := state{BotName: s.BotName, Borders: append([]world.Border{}, s.Map.Borders...)}
+	rmMap := s.roomMap(ctx)
+	rm := roomFrom(ctx)
+	nightPause := true
+	if rm != nil {
+		nightPause = rm.NightPause
+	}
+	out := state{BotName: s.BotName, Borders: append([]world.Border{}, rmMap.Borders...)}
 	now := s.now()
-	if active && now.Hour() >= 9 {
-		if _, err := s.Pool.Exec(ctx, "UPDATE members SET active_at=$2 WHERE tg_id=$1 AND EXISTS(SELECT 1 FROM world WHERE NOT paused AND next_tick_at>$2)", actor, now); err != nil {
+	if active && (!nightPause || now.Hour() >= 9) {
+		err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+			if err := s.setRoomPath(ctx, tx); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "UPDATE members SET active_at=$2 WHERE tg_id=$1 AND EXISTS(SELECT 1 FROM world WHERE NOT paused AND next_tick_at>$2)", actor, now)
+			return err
+		})
+		if err != nil {
 			return out, err
 		}
 	}
 	err := pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := s.setRoomPath(ctx, tx); err != nil {
+			return err
+		}
 		var next time.Time
 		if err := tx.QueryRow(ctx, "SELECT tick,paused,revision,next_tick_at,final_ranking IS NOT NULL,event,event_until,season_end_tick FROM world").Scan(&out.Tick, &out.Paused, &out.Revision, &next, &out.Final, &out.Event, &out.EventUntil, &out.SeasonEndTick); err != nil {
 			return err
 		}
-		out.Clock = status(now, next, out.Paused)
+		out.Clock = statusWithNight(now, next, out.Paused, nightPause)
 		var id, lastAction int64
 		var shared bool
 		err := tx.QueryRow(ctx, "SELECT country_id,role,last_action_tick,EXISTS(SELECT FROM allies a JOIN allies b USING(alliance_id) WHERE a.country_id=m.country_id AND b.country_id<>m.country_id) FROM members m WHERE tg_id=$1", actor).Scan(&id, &out.Role, &lastAction, &shared)
@@ -142,7 +158,7 @@ func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state,
 		for i, b := range out.Borders {
 			out.Borders[i].Bridge = built[[2]int{b.A, b.B}]
 		}
-		for _, p := range s.Map.Provinces {
+		for _, p := range rmMap.Provinces {
 			out.Provinces = append(out.Provinces, visible{Province: p, CanFound: id == 0 && !out.Final && !out.Founded})
 		}
 		ruins, err := tx.Query(ctx, "SELECT province,former_id,name,color,flag,collapse_reason,since,expires FROM ruins JOIN countries ON id=former_id")
@@ -179,7 +195,7 @@ func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state,
 			if err := rows.Scan(&land.ID, &p.OwnerID, &p.OwnerName, &p.OwnerColor, &p.OwnerFlag, &p.Capital, &land.Population, &land.Soldiers, &land.Tanks, &land.Cruisers, &moved, &land.Buildings, &p.Radiation, &p.Colony, &ally, &near, &visiting); err != nil {
 				return err
 			}
-			p.Province = s.Map.Provinces[land.ID-1]
+			p.Province = rmMap.Provinces[land.ID-1]
 			p.Port = p.Radiation == 0 && slices.Contains(land.Buildings, "port")
 			own := id != 0 && p.OwnerID == id
 			if own || ally || near && out.Tech != nil && (shared || out.Tech.State >= 3) {

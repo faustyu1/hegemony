@@ -13,6 +13,9 @@ func (s *Server) audit(ctx context.Context) (map[string]any, error) {
 func (s *Server) auditPage(ctx context.Context, before int64, query string) (map[string]any, error) {
 	out := map[string]any{}
 	err := pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := s.setRoomPath(ctx, tx); err != nil {
+			return err
+		}
 		var tick, available, reserved, burned, expected int64
 		err := tx.QueryRow(ctx, `SELECT tick,
     (SELECT coalesce(sum(gold),0) FROM countries),

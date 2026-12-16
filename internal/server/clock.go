@@ -32,7 +32,27 @@ func nextSlot(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), hour, 0, 0, 0, moscow)
 }
 
+func nextSlotWithInterval(t time.Time, intervalMin int, nightPause bool) time.Time {
+	if intervalMin <= 0 {
+		intervalMin = 180
+	}
+	if intervalMin == 180 && nightPause {
+		return nextSlot(t)
+	}
+	t = t.In(moscow)
+	next := t.Add(time.Duration(intervalMin) * time.Minute)
+	if nightPause && next.Hour() < 9 {
+		open := time.Date(next.Year(), next.Month(), next.Day(), 9, 0, 0, 0, moscow)
+		next = open.Add(time.Duration(intervalMin) * time.Minute)
+	}
+	return next
+}
+
 func status(now, next time.Time, paused bool) clockState {
+	return statusWithNight(now, next, paused, true)
+}
+
+func statusWithNight(now, next time.Time, paused, nightPause bool) clockState {
 	now = now.In(moscow)
 	c := clockState{Phase: "day", NextTickAt: next.In(moscow)}
 	switch {
@@ -40,7 +60,7 @@ func status(now, next time.Time, paused bool) clockState {
 		c.Phase = "paused"
 	case !next.After(now):
 		c.Phase = "processing"
-	case now.Hour() < 9:
+	case nightPause && now.Hour() < 9:
 		c.Phase = "night"
 		at := time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, moscow)
 		c.OpensAt = &at
@@ -68,6 +88,63 @@ func (s *Server) InitClock(ctx context.Context) error {
 // The DB cursor is authoritative across restarts. Two processes may observe
 // the same slot. administer checks it again under the world row lock.
 func (s *Server) due(ctx context.Context) (time.Duration, error) {
+	// First check all running multi-room games.
+	minWait := 30 * time.Second
+	rows, err := s.Pool.Query(ctx, `SELECT code, tick, next_tick_at FROM public.rooms WHERE status='running' AND NOT paused AND next_tick_at IS NOT NULL`)
+	if err == nil {
+		type dueRoom struct {
+			code string
+			tick int64
+			next time.Time
+		}
+		var list []dueRoom
+		for rows.Next() {
+			var dr dueRoom
+			if scanErr := rows.Scan(&dr.code, &dr.tick, &dr.next); scanErr == nil {
+				list = append(list, dr)
+			}
+		}
+		rows.Close()
+		now := s.now()
+		for _, dr := range list {
+			if wait := dr.next.Sub(now); wait > 0 {
+				if wait < minWait {
+					minWait = wait
+				}
+				continue
+			}
+			rm, loadErr := s.loadRoom(ctx, dr.code)
+			if loadErr != nil {
+				log.Printf("clock load room %s: %v", dr.code, loadErr)
+				continue
+			}
+			rctx := withRoom(ctx, rm)
+			lockKey := s.roomCacheKey(rctx, "tick:lock")
+			if s.Cache != nil {
+				value := rand.Text()
+				ok, cacheErr := s.Cache.SetNX(ctx, lockKey, value, 2*time.Minute).Result()
+				if cacheErr == nil && !ok {
+					continue
+				}
+				if cacheErr == nil {
+					defer s.Cache.Eval(ctx, `if redis.call("get",KEYS[1])==ARGV[1] then return redis.call("del",KEYS[1]) end`, []string{lockKey}, value)
+				}
+			}
+			raw, mErr := json.Marshal(adminCommand{Action: "advance", ExpectedTick: dr.tick})
+			if mErr != nil {
+				continue
+			}
+			if _, advErr := s.administer(rctx, "scheduler", slotKey(dr.next), raw); advErr != nil {
+				log.Printf("clock advance room %s: %v", dr.code, advErr)
+			}
+			minWait = time.Second
+		}
+		if len(list) > 0 {
+			return minWait, nil
+		}
+	}
+
+	// Legacy single-world fallback (used by unit tests).
 	var tick int64
 	var next time.Time
 	var paused bool

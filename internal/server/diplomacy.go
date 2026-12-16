@@ -267,7 +267,7 @@ func (g turn) routes() (map[int64]int64, error) {
 			rows.Close()
 			return nil, err
 		}
-		if g.s.land(p).Modifier == "trade_hub" {
+		if g.s.land(g.ctx, p).Modifier == "trade_hub" {
 			slots[id]++
 		}
 	}

@@ -1,0 +1,369 @@
+<script setup lang="ts">
+import { LocateFixed, Minus, Plus } from "@lucide/vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
+import type { WaterMode, WorldMap } from "./api";
+
+const props = defineProps<{
+  map?: WorldMap;
+  waterMode?: WaterMode;
+  loading?: boolean;
+}>();
+
+const el = ref<HTMLCanvasElement>();
+let w = 0;
+let h = 0;
+let scale = 1;
+let fitScale = 1;
+let cx = 0;
+let cy = 0;
+let minX = 0;
+let maxX = 1600;
+let minY = 0;
+let maxY = 1200;
+let observer: ResizeObserver | undefined;
+let dragging = false;
+let lastX = 0;
+let lastY = 0;
+
+function computeBounds() {
+  const m = props.map;
+  if (!m || !m.provinces.length) return;
+  minX = Infinity;
+  minY = Infinity;
+  maxX = -Infinity;
+  maxY = -Infinity;
+  for (const p of m.provinces) {
+    for (const pt of p.polygon) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+  }
+  const pad = 40;
+  minX -= pad;
+  minY -= pad;
+  maxX += pad;
+  maxY += pad;
+  if (w > 0 && h > 0) {
+    fitScale = Math.min(w / Math.max(1, maxX - minX), h / Math.max(1, maxY - minY));
+    scale = fitScale;
+    cx = (minX + maxX) / 2;
+    cy = (minY + maxY) / 2;
+  }
+}
+
+function draw() {
+  const canvas = el.value;
+  const ctx = canvas?.getContext("2d");
+  if (!canvas || !ctx || !w || !h) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Ocean or parchment backdrop
+  ctx.fillStyle = props.waterMode === "landlocked" ? "#d5ceb9" : "#1f5363";
+  ctx.fillRect(0, 0, w, h);
+
+  const m = props.map;
+  if (!m || !m.provinces.length) return;
+
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(scale, scale);
+  ctx.translate(-cx, -cy);
+
+  // Subtle sea grid lines
+  if (props.waterMode !== "landlocked") {
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.lineWidth = 1 / scale;
+    const step = 160;
+    const startX = Math.floor((minX - 400) / step) * step;
+    const endX = Math.ceil((maxX + 400) / step) * step;
+    const startY = Math.floor((minY - 400) / step) * step;
+    const endY = Math.ceil((maxY + 400) / step) * step;
+    ctx.beginPath();
+    for (let x = startX; x <= endX; x += step) {
+      ctx.moveTo(x, startY);
+      ctx.lineTo(x, endY);
+    }
+    for (let y = startY; y <= endY; y += step) {
+      ctx.moveTo(startX, y);
+      ctx.lineTo(endX, y);
+    }
+    ctx.stroke();
+  }
+
+  // Soft coastal shadow
+  if (props.waterMode !== "landlocked") {
+    ctx.fillStyle = "rgba(9, 34, 42, 0.35)";
+    for (const p of m.provinces) {
+      if (p.polygon.length < 3) continue;
+      ctx.beginPath();
+      ctx.moveTo(p.polygon[0].x + 5, p.polygon[0].y + 7);
+      for (let i = 1; i < p.polygon.length; i++) {
+        ctx.lineTo(p.polygon[i].x + 5, p.polygon[i].y + 7);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  const byId = new Map(m.provinces.map((p) => [p.id, p]));
+
+  // Provinces fill + borders
+  for (const p of m.provinces) {
+    if (p.polygon.length < 3) continue;
+    ctx.beginPath();
+    ctx.moveTo(p.polygon[0].x, p.polygon[0].y);
+    for (let i = 1; i < p.polygon.length; i++) {
+      ctx.lineTo(p.polygon[i].x, p.polygon[i].y);
+    }
+    ctx.closePath();
+
+    if (p.terrain === "hills") {
+      ctx.fillStyle = "#d5c7a3";
+    } else if (p.terrain === "coast") {
+      ctx.fillStyle = "#e8dfc5";
+    } else {
+      ctx.fillStyle = "#dfd6bc";
+    }
+    ctx.fill();
+    ctx.strokeStyle = "rgba(56, 48, 34, 0.32)";
+    ctx.lineWidth = Math.max(0.9, 1.2 / scale);
+    ctx.stroke();
+
+    // Special modifier indicator
+    if (p.modifier && p.modifier !== "none") {
+      ctx.beginPath();
+      const r = Math.max(3.5, 5 / Math.sqrt(scale));
+      ctx.arc(p.center.x, p.center.y, r, 0, Math.PI * 2);
+      if (p.modifier === "chernozem") ctx.fillStyle = "#3f7d4d";
+      else if (p.modifier === "ore_ridge") ctx.fillStyle = "#8a5a3b";
+      else ctx.fillStyle = "#c98b1e";
+      ctx.fill();
+      ctx.strokeStyle = "#faf8ef";
+      ctx.lineWidth = Math.max(0.8, 1 / scale);
+      ctx.stroke();
+    }
+  }
+
+  // Rivers
+  ctx.strokeStyle = "#3886a3";
+  ctx.lineWidth = Math.max(2, 2.8 / scale);
+  ctx.lineCap = "round";
+  for (const b of m.borders) {
+    if (!b.river) continue;
+    const pa = byId.get(b.a);
+    const pb = byId.get(b.b);
+    if (!pa || !pb) continue;
+    // Find shared edge vertices
+    const shared: { x: number; y: number }[] = [];
+    for (const va of pa.polygon) {
+      for (const vb of pb.polygon) {
+        if (Math.hypot(va.x - vb.x, va.y - vb.y) < 1.5) {
+          shared.push(va);
+        }
+      }
+    }
+    if (shared.length >= 2) {
+      ctx.beginPath();
+      ctx.moveTo(shared[0].x, shared[0].y);
+      ctx.lineTo(shared[1].x, shared[1].y);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
+function resize() {
+  const canvas = el.value;
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  w = rect.width;
+  h = rect.height;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.round(w * dpr));
+  canvas.height = Math.max(1, Math.round(h * dpr));
+  computeBounds();
+  draw();
+}
+
+function zoom(factor: number) {
+  scale = Math.max(fitScale * 0.6, Math.min(fitScale * 6, scale * factor));
+  draw();
+}
+
+function resetView() {
+  computeBounds();
+  draw();
+}
+
+function onWheel(e: WheelEvent) {
+  e.preventDefault();
+  zoom(e.deltaY < 0 ? 1.18 : 1 / 1.18);
+}
+
+function onPointerDown(e: PointerEvent) {
+  dragging = true;
+  lastX = e.clientX;
+  lastY = e.clientY;
+  (e.target as HTMLElement).setPointerCapture(e.pointerId);
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!dragging) return;
+  const dx = e.clientX - lastX;
+  const dy = e.clientY - lastY;
+  lastX = e.clientX;
+  lastY = e.clientY;
+  cx -= dx / scale;
+  cy -= dy / scale;
+  draw();
+}
+
+function onPointerUp() {
+  dragging = false;
+}
+
+watch(
+  () => [props.map, props.waterMode],
+  () => {
+    computeBounds();
+    draw();
+  },
+);
+
+onMounted(() => {
+  if (el.value) {
+    observer = new ResizeObserver(resize);
+    observer.observe(el.value);
+    resize();
+  }
+});
+
+onUnmounted(() => {
+  observer?.disconnect();
+});
+</script>
+<template>
+  <div class="preview-stage">
+    <canvas
+      ref="el"
+      @wheel="onWheel"
+      @pointerdown="onPointerDown"
+      @pointermove="onPointerMove"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
+    />
+    <div v-if="loading" class="preview-busy">Генерация карты…</div>
+    <div class="preview-controls">
+      <button type="button" title="Приблизить" @click="zoom(1.3)"><Plus :size="16" /></button>
+      <button type="button" title="Отдалить" @click="zoom(1 / 1.3)"><Minus :size="16" /></button>
+      <button type="button" title="Показать всю карту" @click="resetView">
+        <LocateFixed :size="16" />
+      </button>
+    </div>
+    <div class="preview-legend">
+      <span><i class="dot chernozem" />Чернозём</span>
+      <span><i class="dot ore" />Рудный хребет</span>
+      <span><i class="dot trade" />Торговый узел</span>
+      <span><i class="line river" />Река</span>
+    </div>
+  </div>
+</template>
+<style scoped>
+.preview-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 360px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #1f5363;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+canvas:active {
+  cursor: grabbing;
+}
+.preview-busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(13, 48, 60, 0.45);
+  color: var(--paper);
+  font-weight: 600;
+  backdrop-filter: blur(2px);
+}
+.preview-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.preview-controls button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: rgba(250, 248, 239, 0.92);
+  color: var(--ink);
+  border: 1px solid rgba(25, 36, 40, 0.16);
+}
+.preview-controls button:hover {
+  background: #fff;
+}
+.preview-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(250, 248, 239, 0.9);
+  color: var(--ink);
+  font-size: 12px;
+  border: 1px solid rgba(25, 36, 40, 0.14);
+}
+.preview-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.dot.chernozem {
+  background: #3f7d4d;
+}
+.dot.ore {
+  background: #8a5a3b;
+}
+.dot.trade {
+  background: #c98b1e;
+}
+.line.river {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: #3886a3;
+  display: inline-block;
+}
+</style>

@@ -10,21 +10,163 @@ export type MarketList = Model["OrderList"] & {
   items: (Model["OrderList"]["items"][number] & { unitPrice?: number })[];
   prices?: { food: number; industry: number; event?: string };
 };
-const launch = new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
+
+export type WaterMode = "landlocked" | "continent" | "archipelago" | "islands";
+
+export interface MapConfig {
+  seed: number;
+  provinces: number;
+  waterMode: WaterMode;
+  islandness: number;
+  rivers: number;
+  hills: number;
+}
+
+export interface MapStats {
+  provinces: number;
+  islands: number;
+  coast: number;
+  hills: number;
+  plains: number;
+  rivers: number;
+  special: number;
+}
+
+export interface WorldPoint {
+  x: number;
+  y: number;
+}
+
+export interface WorldProvince {
+  id: number;
+  name: string;
+  terrain: string;
+  modifier: string;
+  center: WorldPoint;
+  polygon: WorldPoint[];
+}
+
+export interface WorldBorder {
+  a: number;
+  b: number;
+  river: boolean;
+  bridge: boolean;
+}
+
+export interface WorldMap {
+  provinces: WorldProvince[];
+  borders: WorldBorder[];
+}
+
+export interface RoomSummary {
+  id: number;
+  code: string;
+  name: string;
+  visibility: "public" | "private";
+  status: "lobby" | "running" | "finished";
+  hostActor: number;
+  hostName: string;
+  playersCount: number;
+  maxPlayers: number;
+  allowLateJoin: boolean;
+  seasonDays: number;
+  tickIntervalMinutes: number;
+  nightPause: boolean;
+  tick: number;
+  revision: number;
+  mapConfig: MapConfig;
+  mapStats: MapStats;
+  isMember: boolean;
+  isHost: boolean;
+  createdAt: string;
+}
+
+export interface RoomMember {
+  actor: number;
+  name: string;
+  role: "host" | "player";
+  joinedAt: string;
+}
+
+export interface RoomDetail extends RoomSummary {
+  map: WorldMap;
+  members: RoomMember[];
+}
+
+export interface MeProfile {
+  actor: number;
+  displayName: string;
+  webSession: boolean;
+  botName?: string;
+}
+
+export interface RoomConfigInput {
+  name: string;
+  visibility: "public" | "private";
+  maxPlayers: number;
+  allowLateJoin: boolean;
+  seasonDays: number;
+  tickIntervalMinutes: number;
+  nightPause: boolean;
+  mapConfig: MapConfig;
+}
+
+const hashParams = new URLSearchParams(location.hash.slice(1));
+const launch = hashParams.get("tgWebAppData");
 export function adminHeaders(): Record<string, string> {
   return launch ? { "X-Telegram-Init-Data": launch } : {};
 }
+
+export function initialRoomCode(): string {
+  const fromQuery = new URLSearchParams(location.search).get("room");
+  if (fromQuery) return fromQuery.trim().toLowerCase();
+  const startParam =
+    hashParams.get("tgWebAppStartParam") ??
+    new URLSearchParams(location.search).get("tgWebAppStartParam") ??
+    "";
+  if (startParam.startsWith("room_")) {
+    return startParam.slice(5).trim().toLowerCase();
+  }
+  return "";
+}
+
+let activeRoom = "";
+export function setActiveRoom(code: string) {
+  activeRoom = code.trim().toLowerCase();
+}
+export function getActiveRoom(): string {
+  return activeRoom;
+}
+
+function scopedPath(path: string): string {
+  if (!activeRoom) return path;
+  if (
+    path.startsWith("/rooms") ||
+    path.startsWith("/maps/") ||
+    path === "/me" ||
+    path.startsWith("/auth/")
+  ) {
+    return path;
+  }
+  return `/rooms/${encodeURIComponent(activeRoom)}${path}`;
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await fetch(`/api/v1${scopedPath(path)}`, {
     ...init,
     headers: { ...init?.headers, ...adminHeaders() },
   });
+  if (res.status === 401) {
+    const body = await res.json().catch(() => ({ code: "login" }));
+    throw new AuthRequired(body.code || "login");
+  }
   if (!res.ok) {
     const error = await res.json().catch(() => ({ message: "Нет связи с сервером." }));
-    throw new Error(error.message);
+    throw new Error(error.message || "Ошибка запроса.");
   }
   return res.json();
 }
+
 export type Commands = {
   [key: `/ruins/${number}/restore`]: Model["Restore"];
   "/countries": Model["Found"];
@@ -63,6 +205,7 @@ export type Commands = {
   [key: `/country/messages/${number}/vote`]: Model["VoteRequest"];
   "/country/citizen-action": { kind: "work" | "festival" | "mobilize" };
 };
+
 export function command<P extends keyof Commands>(path: P, data: Commands[P]) {
   const init = {
     method: path === "/country/policy" ? "PUT" : "POST",
@@ -82,6 +225,7 @@ export function command<P extends keyof Commands>(path: P, data: Commands[P]) {
     throw e;
   });
 }
+
 export function amount(n: number, plus = false) {
   return new Intl.NumberFormat("ru-RU", {
     maximumFractionDigits: 2,
@@ -91,8 +235,111 @@ export function amount(n: number, plus = false) {
 }
 
 export class AuthRequired extends Error {}
+
+export async function fetchMe(): Promise<MeProfile> {
+  return request<MeProfile>("/me");
+}
+
+export async function fetchRooms(): Promise<{
+  myRooms: RoomSummary[];
+  publicRooms: RoomSummary[];
+  maxActive: number;
+}> {
+  return request("/rooms");
+}
+
+export async function fetchRoomPreview(code: string): Promise<RoomSummary> {
+  const res = await fetch(`/api/v1/rooms/by-code/${encodeURIComponent(code)}/preview`, {
+    headers: adminHeaders(),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ message: "Комната не найдена." }));
+    throw new Error(err.message);
+  }
+  return res.json();
+}
+
+export async function previewMap(
+  config: MapConfig,
+): Promise<{ config: MapConfig; stats: MapStats; map: WorldMap }> {
+  return request("/maps/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+  });
+}
+
+export async function createRoom(payload: RoomConfigInput): Promise<{ code: string }> {
+  return request("/rooms", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchRoomDetail(code: string): Promise<RoomDetail> {
+  return request(`/rooms/${encodeURIComponent(code)}`);
+}
+
+export async function updateRoom(code: string, payload: Partial<RoomConfigInput>) {
+  return request<{ ok: boolean; revision: number }>(`/rooms/${encodeURIComponent(code)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function joinRoom(code: string) {
+  return request<{ code: string; status: string }>(`/rooms/${encodeURIComponent(code)}/join`, {
+    method: "POST",
+  });
+}
+
+export async function leaveRoom(code: string) {
+  return request<{ ok: boolean; deleted: boolean }>(`/rooms/${encodeURIComponent(code)}/leave`, {
+    method: "POST",
+  });
+}
+
+export async function kickRoomMember(code: string, actor: number) {
+  return request<{ ok: boolean }>(`/rooms/${encodeURIComponent(code)}/kick`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ actor }),
+  });
+}
+
+export async function startRoom(code: string) {
+  return request<{ ok: boolean; code: string; status: string }>(
+    `/rooms/${encodeURIComponent(code)}/start`,
+    { method: "POST" },
+  );
+}
+
+export async function deleteRoom(code: string) {
+  return request<{ ok: boolean }>(`/rooms/${encodeURIComponent(code)}`, {
+    method: "DELETE",
+  });
+}
+
+export function roomInviteUrl(code: string): string {
+  return `${location.origin}/?room=${encodeURIComponent(code)}`;
+}
+
+export function formatTickInterval(minutes: number, nightPause: boolean): string {
+  let base = "";
+  if (minutes >= 60 && minutes % 60 === 0) {
+    const h = minutes / 60;
+    base = `${h} ч`;
+  } else {
+    base = `${minutes} мин`;
+  }
+  return nightPause ? `${base} · ночная пауза` : `${base} · 24/7`;
+}
+
 export async function readWorld(passive: boolean, tag: string) {
-  const res = await fetch(passive ? "/api/v1/state?passive=true" : "/api/v1/state", {
+  const path = scopedPath(passive ? "/state?passive=true" : "/state");
+  const res = await fetch(`/api/v1${path}`, {
     headers: { ...adminHeaders(), ...(passive && tag ? { "If-None-Match": tag } : {}) },
   });
   const epoch = Number(res.headers.get("X-Server-Time") || Date.now()) - performance.now();

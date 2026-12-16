@@ -144,8 +144,9 @@ func (g turn) retreat(id int64, from int, u units) error {
 		return err
 	}
 	if g.s != nil {
-		center := g.s.Map.Provinces[from-1].Center
-		dist := func(p int) float64 { q := g.s.Map.Provinces[p-1].Center; return math.Hypot(q.X-center.X, q.Y-center.Y) }
+		rmMap := g.s.roomMap(g.ctx)
+		center := rmMap.Provinces[from-1].Center
+		dist := func(p int) float64 { q := rmMap.Provinces[p-1].Center; return math.Hypot(q.X-center.X, q.Y-center.Y) }
 		slices.SortStableFunc(lands, func(a, b int) int {
 			if dist(a) < dist(b) {
 				return -1

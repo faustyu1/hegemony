@@ -288,7 +288,7 @@ func (s *Server) advance(ctx context.Context, tx pgx.Tx, tick int64, at time.Tim
 			var p domain.Land
 			err := row.Scan(&p.ID, &p.Population, &p.Soldiers, &p.Tanks, &p.Cruisers, &p.Growth, &p.Buildings)
 			if err == nil {
-				base := s.land(p.ID)
+				base := s.land(ctx, p.ID)
 				p.Terrain = base.Terrain
 				p.Modifier = base.Modifier
 			}

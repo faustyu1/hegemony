@@ -134,10 +134,10 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, cmd command, result *rece
 		if !decode(cmd.Body, &in) {
 			return invalid
 		}
-		if cmd.Province < 1 || cmd.Province > len(s.Map.Provinces) {
+		if cmd.Province < 1 || cmd.Province > len(s.roomMap(ctx).Provinces) {
 			return missing
 		}
-		p := s.land(cmd.Province)
+		p := s.land(ctx, cmd.Province)
 		var gold int64
 		err = tx.QueryRow(ctx, `SELECT p.buildings,c.gold FROM provinces p JOIN countries c ON c.id=p.country_id
     WHERE p.id=$1 AND c.id=$2 AND p.radiation=0 FOR UPDATE`, p.ID, id).Scan(&p.Buildings, &gold)

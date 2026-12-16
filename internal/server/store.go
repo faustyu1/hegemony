@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -25,6 +26,7 @@ type Server struct {
 	TelegramPlayers bool
 	Pool            *pgxpool.Pool
 	Map             world.Map
+	roomMaps        sync.Map
 
 	clock func() time.Time
 	Admin AdminConfig
@@ -61,9 +63,15 @@ type command struct {
 func (s *Server) execute(ctx context.Context, cmd command) (receipt, error) {
 	var result receipt
 	var err error
+	var newRev int64
+	rm := roomFrom(ctx)
 	for attempt := range 5 {
 		result = receipt{}
+		newRev = 0
 		err = pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx) error {
+			if err := s.setRoomPath(ctx, tx); err != nil {
+				return err
+			}
 			var paused bool
 			var next time.Time
 			if err := tx.QueryRow(ctx, "SELECT tick,paused,next_tick_at,revision FROM world FOR UPDATE").Scan(&result.Tick, &paused, &next, &cmd.Revision); err != nil {
@@ -80,7 +88,11 @@ func (s *Server) execute(ctx context.Context, cmd command) (receipt, error) {
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return err
 			}
-			if err := status(s.now(), next, paused).blocked(); err != nil {
+			nightPause := true
+			if rm != nil {
+				nightPause = rm.NightPause
+			}
+			if err := statusWithNight(s.now(), next, paused, nightPause).blocked(); err != nil {
 				return err
 			}
 			if _, err = tx.Exec(ctx, "SELECT set_config('game.tick',$1,true),set_config('game.reason',$2,true),set_config('game.command',$3,true)", fmt.Sprint(result.Tick), cmd.Action, fmt.Sprintf("%d/%s", cmd.Actor, cmd.Key)); err != nil {
@@ -89,7 +101,15 @@ func (s *Server) execute(ctx context.Context, cmd command) (receipt, error) {
 			if err := s.apply(ctx, tx, cmd, &result); err != nil {
 				return err
 			}
-			_, err = tx.Exec(ctx, "INSERT INTO audit_logs(tick,tg_id,key,action,fingerprint,receipt) VALUES($1,$2,$3,$4,$5,$6)", result.Tick, cmd.Actor, cmd.Key, cmd.Action, cmd.Hash[:], result)
+			if _, err = tx.Exec(ctx, "INSERT INTO audit_logs(tick,tg_id,key,action,fingerprint,receipt) VALUES($1,$2,$3,$4,$5,$6)", result.Tick, cmd.Actor, cmd.Key, cmd.Action, cmd.Hash[:], result); err != nil {
+				return err
+			}
+			if rm != nil {
+				if err := tx.QueryRow(ctx, "SELECT revision FROM world").Scan(&newRev); err != nil {
+					return err
+				}
+				_, err = tx.Exec(ctx, "UPDATE public.rooms SET revision=$2 WHERE id=$1", rm.ID, newRev)
+			}
 			return err
 		})
 		var db *pgconn.PgError
@@ -114,6 +134,9 @@ func (s *Server) execute(ctx context.Context, cmd command) (receipt, error) {
 		case <-time.After(time.Millisecond << attempt):
 		}
 	}
+	if err == nil && rm != nil && newRev > 0 && s.Hub != nil {
+		s.Hub.broadcastRoom(rm.ID, newRev)
+	}
 	return result, err
 }
 
@@ -125,7 +148,7 @@ func country(ctx context.Context, tx pgx.Tx, id int64) (domain.Country, error) {
 	return c, err
 }
 
-func (s *Server) land(id int) domain.Land {
-	p := s.Map.Provinces[id-1]
+func (s *Server) land(ctx context.Context, id int) domain.Land {
+	p := s.roomMap(ctx).Provinces[id-1]
 	return domain.Land{ID: id, Terrain: p.Terrain, Modifier: p.Modifier}
 }

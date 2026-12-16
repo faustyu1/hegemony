@@ -412,6 +412,9 @@ func getList(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]map[str
 func (s *Server) campaignRead(ctx context.Context, actor int64, action string) (any, error) {
 	var out any
 	err := pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := s.setRoomPath(ctx, tx); err != nil {
+			return err
+		}
 		var id int64
 		var role string
 		err := tx.QueryRow(ctx, "SELECT country_id,role FROM members WHERE tg_id=$1", actor).Scan(&id, &role)
