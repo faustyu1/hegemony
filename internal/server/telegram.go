@@ -230,12 +230,8 @@ func (s *Server) deliver(ctx context.Context, bot messenger, publicChat int64) (
 		}
 		rows.Close()
 		for _, rd := range list {
-			groupChat := int64(0)
-			if rd.visibility == "public" {
-				groupChat = publicChat
-			}
 			rctx := withRoom(ctx, &roomInfo{ID: rd.id, Code: rd.code, Name: rd.name, SchemaName: rd.schema, Visibility: rd.visibility})
-			sent, derr := s.deliverInRoom(rctx, bot, groupChat, "["+rd.name+"] ")
+			sent, derr := s.deliverInRoom(rctx, bot, 0, "["+rd.name+"] ")
 			if derr != nil {
 				return false, derr
 			}
@@ -244,7 +240,7 @@ func (s *Server) deliver(ctx context.Context, bot messenger, publicChat int64) (
 			}
 		}
 	}
-	return s.deliverInRoom(ctx, bot, publicChat, "")
+	return s.deliverInRoom(ctx, bot, 0, "")
 }
 
 func (s *Server) StartBot(ctx context.Context, base, publicChat string) error {
