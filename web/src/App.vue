@@ -39,6 +39,7 @@ import { readCamera } from "./camera";
 import { events } from "./campaign";
 import DayClock from "./DayClock.vue";
 import FlagMark from "./FlagMark.vue";
+import HostControlModal from "./HostControlModal.vue";
 import LobbyHub from "./LobbyHub.vue";
 import MapView from "./MapView.vue";
 import MarketView from "./MarketView.vue";
@@ -59,6 +60,7 @@ const copiedRoomLink = ref(false);
 const state = shallowRef<State>();
 const auth = ref("");
 const wiki = ref(false);
+const hostPanel = ref(false);
 async function logout() {
   try {
     const response = await fetch("/api/v1/auth/logout", { method: "POST" });
@@ -432,6 +434,16 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
         />
         <span v-else>День {{ state.tick }}</span>
         <button
+          v-if="state.isHost || state.isAdmin"
+          type="button"
+          class="wiki-btn"
+          title="Управление комнатой"
+          aria-label="Управление комнатой"
+          @click="hostPanel = true"
+        >
+          <Shield :size="16" /><span>Пульт</span>
+        </button>
+        <button
           type="button"
           class="wiki-btn"
           title="Скопировать ссылку на комнату"
@@ -786,4 +798,11 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
     <button type="button" v-if="error" @click="load()">Повторить</button>
   </div>
   <WikiModal v-if="wiki" @close="wiki = false" />
+  <HostControlModal
+    v-if="hostPanel && state && currentRoomCode"
+    :code="currentRoomCode"
+    :state="state"
+    @close="hostPanel = false"
+    @updated="load()"
+  />
 </template>

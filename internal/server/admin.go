@@ -165,7 +165,7 @@ func (s *Server) administer(ctx context.Context, actor, key string, raw []byte) 
 			if phase.Phase == "processing" {
 				return phase.blocked()
 			}
-			if nightPause && now.Hour() < 9 && cmd.Action != "pause" && cmd.Action != "resume" && cmd.Action != "finish" {
+			if nightPause && now.Hour() < 9 && cmd.Action != "pause" && cmd.Action != "resume" && cmd.Action != "finish" && !strings.HasPrefix(actor, "host:") {
 				return clockState{Phase: "night"}.blocked()
 			}
 		}
@@ -204,7 +204,7 @@ func (s *Server) administer(ctx context.Context, actor, key string, raw []byte) 
 			if err != nil {
 				return err
 			}
-			if scheduled {
+			if scheduled || strings.HasPrefix(actor, "host:") {
 				next = nextSlotWithInterval(at, tickInterval, nightPause)
 			}
 			if err = s.advance(ctx, tx, out.Tick, at); err != nil {

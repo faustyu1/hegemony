@@ -195,6 +195,39 @@ type roomConfigInput struct {
 	MapConfig           *world.Config `json:"mapConfig"`
 }
 
+func (s *Server) isGlobalAdmin(ctx context.Context, actor int64) bool {
+	if s.Admin.TelegramID <= 0 || actor <= 0 {
+		return false
+	}
+	var ok bool
+	_ = s.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM public.player_links WHERE actor=$1 AND telegram_id=$2)", actor, s.Admin.TelegramID).Scan(&ok)
+	return ok
+}
+
+func (s *Server) handleRoomHostAction(w http.ResponseWriter, r *http.Request) (any, error) {
+	actor, err := s.profile(w, r, true)
+	if err != nil {
+		return nil, err
+	}
+	rm, err := s.loadRoom(r.Context(), r.PathValue("code"))
+	if err != nil {
+		return nil, err
+	}
+	if rm.Status == "lobby" {
+		return nil, problem{"not_started", "Игра в этой комнате ещё не началась.", 409}
+	}
+	if rm.HostActor != actor && !s.isGlobalAdmin(r.Context(), actor) {
+		return nil, forbidden
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 4097))
+	key := r.Header.Get("Idempotency-Key")
+	if err != nil || len(raw) > 4096 || !commandKey.MatchString(key) {
+		return nil, invalid
+	}
+	rctx := withRoom(r.Context(), rm)
+	return s.administer(rctx, fmt.Sprintf("host:%d", actor), key, raw)
+}
+
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) (any, error) {
 	actor, err := s.profile(w, r, true)
 	if err != nil {
@@ -207,6 +240,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) (any, error) {
 		"displayName": actorLabel(actor, displayName),
 		"webSession":  s.TelegramPlayers && r.Header.Get("X-Telegram-Init-Data") == "",
 		"botName":     s.BotName,
+		"isAdmin":     s.isGlobalAdmin(r.Context(), actor),
 	}, nil
 }
 

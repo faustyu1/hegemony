@@ -180,26 +180,73 @@ func (s *Server) botCommand(ctx context.Context, bot messenger, base string, cha
 	return nil
 }
 
-// Claiming with SKIP LOCKED permits several dispatchers. A crashed worker's
-// claim expires. The public channel only receives notices without a country.
-func (s *Server) deliver(ctx context.Context, bot messenger, publicChat int64) (bool, error) {
+func (s *Server) deliverInRoom(ctx context.Context, bot messenger, publicChat int64, prefix string) (bool, error) {
 	var id, chat int64
 	var body string
-	err := s.Pool.QueryRow(ctx, `WITH job AS (SELECT d.id,n.body,n.tick FROM dispatches d JOIN notices n ON n.id=d.notice
- WHERE d.delivered_at IS NULL AND d.retry_at<=now() AND d.attempts<8 AND n.created_at>now()-interval '6 hours' AND ((d.chat<>0 AND (n.country_id IS NULL OR EXISTS (SELECT FROM player_links l JOIN members m ON m.tg_id=l.actor WHERE l.telegram_id=d.chat AND m.country_id=n.country_id))) OR (d.chat=0 AND $1::bigint<>0 AND n.country_id IS NULL))
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := s.setRoomPath(ctx, tx); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `WITH job AS (SELECT d.id,n.body,n.tick FROM dispatches d JOIN notices n ON n.id=d.notice
+ WHERE d.delivered_at IS NULL AND d.retry_at<=now() AND d.attempts<8 AND n.created_at>now()-interval '6 hours' AND ((d.chat<>0 AND (n.country_id IS NULL OR EXISTS (SELECT FROM public.player_links l JOIN members m ON m.tg_id=l.actor WHERE l.telegram_id=d.chat AND m.country_id=n.country_id))) OR (d.chat=0 AND $1::bigint<>0 AND n.country_id IS NULL))
  ORDER BY d.id FOR UPDATE OF d SKIP LOCKED LIMIT 1)
  UPDATE dispatches d SET attempts=attempts+1,retry_at=now()+interval '30 seconds'*power(2,d.attempts) FROM job WHERE job.id=d.id RETURNING d.id,coalesce(nullif(d.chat,0),$1),job.body`, publicChat).Scan(&id, &chat, &body)
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
+	if prefix != "" {
+		body = prefix + body
+	}
 	if _, err = bot.SendMessage(ctx, &telego.SendMessageParams{ChatID: telego.ChatID{ID: chat}, Text: body}); err != nil {
 		return false, err
 	}
-	_, err = s.Pool.Exec(ctx, "UPDATE dispatches SET delivered_at=now() WHERE id=$1", id)
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := s.setRoomPath(ctx, tx); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "UPDATE dispatches SET delivered_at=now() WHERE id=$1", id)
+		return err
+	})
 	return true, err
+}
+
+// Claiming with SKIP LOCKED permits several dispatchers. A crashed worker's
+// claim expires. The public channel only receives notices without a country.
+func (s *Server) deliver(ctx context.Context, bot messenger, publicChat int64) (bool, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT id, code, name, visibility, schema_name FROM public.rooms WHERE status IN ('running', 'finished') AND schema_name IS NOT NULL`)
+	if err == nil {
+		type roomDisp struct {
+			id                             int64
+			code, name, visibility, schema string
+		}
+		var list []roomDisp
+		for rows.Next() {
+			var rd roomDisp
+			if scanErr := rows.Scan(&rd.id, &rd.code, &rd.name, &rd.visibility, &rd.schema); scanErr == nil {
+				list = append(list, rd)
+			}
+		}
+		rows.Close()
+		for _, rd := range list {
+			groupChat := int64(0)
+			if rd.visibility == "public" {
+				groupChat = publicChat
+			}
+			rctx := withRoom(ctx, &roomInfo{ID: rd.id, Code: rd.code, Name: rd.name, SchemaName: rd.schema, Visibility: rd.visibility})
+			sent, derr := s.deliverInRoom(rctx, bot, groupChat, "["+rd.name+"] ")
+			if derr != nil {
+				return false, derr
+			}
+			if sent {
+				return true, nil
+			}
+		}
+	}
+	return s.deliverInRoom(ctx, bot, publicChat, "")
 }
 
 func (s *Server) StartBot(ctx context.Context, base, publicChat string) error {

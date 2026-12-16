@@ -46,9 +46,12 @@ type visible struct {
 }
 
 type state struct {
-	WebSession bool             `json:"webSession,omitempty"`
-	BotName    string           `json:"botName,omitempty"`
-	Founded    bool             `json:"founded,omitempty"`
+	WebSession       bool             `json:"webSession,omitempty"`
+	BotName          string           `json:"botName,omitempty"`
+	RoomName         string           `json:"roomName,omitempty"`
+	IsHost           bool             `json:"isHost,omitempty"`
+	IsAdmin          bool             `json:"isAdmin,omitempty"`
+	Founded          bool             `json:"founded,omitempty"`
 	Final            bool             `json:"final"`
 	SeasonEndTick    int64            `json:"seasonEndTick"`
 	CanCitizenAction bool             `json:"canCitizenAction,omitempty"`
@@ -78,6 +81,13 @@ func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state,
 		nightPause = rm.NightPause
 	}
 	out := state{BotName: s.BotName, Borders: append([]world.Border{}, rmMap.Borders...)}
+	if rm != nil {
+		out.RoomName = rm.Name
+		out.IsHost = actor > 0 && rm.HostActor == actor
+	}
+	if actor > 0 {
+		out.IsAdmin = s.isGlobalAdmin(ctx, actor)
+	}
 	now := s.now()
 	if active && (!nightPause || now.Hour() >= 9) {
 		err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {

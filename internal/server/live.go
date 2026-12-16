@@ -180,7 +180,7 @@ func (s *Server) live(w http.ResponseWriter, r *http.Request) {
 func (s *Server) StartServices(ctx context.Context) {
 	s.Hub = newHub()
 	sched := cron.New(cron.WithLocation(moscow), cron.WithChain(cron.SkipIfStillRunning(cron.DefaultLogger)))
-	_, err := sched.AddFunc("50 11,14,17,20,23 * * *", func() {
+	_, err := sched.AddFunc("*/2 * * * *", func() {
 		if err := s.remind(ctx); err != nil {
 			log.Printf("reminder: %v", err)
 		}
@@ -212,9 +212,37 @@ func (s *Server) StartServices(ctx context.Context) {
 	}()
 }
 func (s *Server) remind(ctx context.Context) error {
-	_, err := s.Pool.Exec(ctx, `WITH once AS (INSERT INTO reminders SELECT next_tick_at FROM world WHERE NOT paused AND next_tick_at>$1 AND next_tick_at<=$1::timestamptz+interval '10 minutes' ON CONFLICT DO NOTHING RETURNING slot),
+	now := s.now()
+	rows, err := s.Pool.Query(ctx, `SELECT id, schema_name FROM public.rooms WHERE status='running' AND NOT paused AND tick_interval_minutes >= 30 AND schema_name IS NOT NULL AND next_tick_at > $1 AND next_tick_at <= $1::timestamptz + interval '10 minutes'`, now)
+	if err == nil {
+		type rmItem struct {
+			id     int64
+			schema string
+		}
+		var list []rmItem
+		for rows.Next() {
+			var it rmItem
+			if scanErr := rows.Scan(&it.id, &it.schema); scanErr == nil {
+				list = append(list, it)
+			}
+		}
+		rows.Close()
+		for _, it := range list {
+			rctx := withRoom(ctx, &roomInfo{ID: it.id, SchemaName: it.schema})
+			_ = pgx.BeginFunc(rctx, s.Pool, func(tx pgx.Tx) error {
+				if err := s.setRoomPath(rctx, tx); err != nil {
+					return err
+				}
+				_, err := tx.Exec(rctx, `WITH once AS (INSERT INTO reminders SELECT next_tick_at FROM world WHERE NOT paused AND next_tick_at>$1 AND next_tick_at<=$1::timestamptz+interval '10 minutes' ON CONFLICT DO NOTHING RETURNING slot),
  notice AS (INSERT INTO notices(country_id,tick,body) SELECT NULL,tick,'До расчёта 10 минут. Проверьте налоги, запасы и очереди.' FROM world,once RETURNING id)
- INSERT INTO dispatches(notice,chat) SELECT notice.id,l.telegram_id FROM notice,player_links l JOIN members m ON l.actor=m.tg_id`, s.now())
+ INSERT INTO dispatches(notice,chat) SELECT notice.id,l.telegram_id FROM notice,public.player_links l JOIN members m ON l.actor=m.tg_id`, now)
+				return err
+			})
+		}
+	}
+	_, err = s.Pool.Exec(ctx, `WITH once AS (INSERT INTO reminders SELECT next_tick_at FROM world WHERE NOT paused AND next_tick_at>$1 AND next_tick_at<=$1::timestamptz+interval '10 minutes' ON CONFLICT DO NOTHING RETURNING slot),
+ notice AS (INSERT INTO notices(country_id,tick,body) SELECT NULL,tick,'До расчёта 10 минут. Проверьте налоги, запасы и очереди.' FROM world,once RETURNING id)
+ INSERT INTO dispatches(notice,chat) SELECT notice.id,l.telegram_id FROM notice,player_links l JOIN members m ON l.actor=m.tg_id`, now)
 	return err
 }
 func (s *Server) publicMap(ctx context.Context, image bool) ([]byte, error) {

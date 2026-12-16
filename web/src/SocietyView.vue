@@ -27,9 +27,10 @@ async function post() {
   if (await g.send("/country/messages", { body: body.value, poll: poll.value })) body.value = "";
 }
 async function copy(key: string) {
-  const bot = g.state.botName;
-  const url = bot ? new URL(`https://t.me/${bot}`) : new URL(location.pathname, location.origin);
-  url.searchParams.set(bot ? "start" : "join", bot ? `join_${key}` : key);
+  const room = new URLSearchParams(location.search).get("room");
+  const url = new URL("/", location.origin);
+  if (room) url.searchParams.set("room", room);
+  url.searchParams.set("join", key);
   try {
     await navigator.clipboard.writeText(url.href);
     copied.value = "Ссылка скопирована";

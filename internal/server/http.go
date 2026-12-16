@@ -94,6 +94,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/rooms/{code}/leave", s.jsonEndpoint(s.handleRoomLeave))
 	mux.HandleFunc("POST /api/v1/rooms/{code}/kick", s.jsonEndpoint(s.handleRoomKick))
 	mux.HandleFunc("POST /api/v1/rooms/{code}/start", s.jsonEndpoint(s.handleRoomStart))
+	mux.HandleFunc("POST /api/v1/rooms/{code}/host-action", s.jsonEndpoint(s.handleRoomHostAction))
 	mux.HandleFunc("DELETE /api/v1/rooms/{code}", s.jsonEndpoint(s.handleRoomDelete))
 	mux.HandleFunc("GET /api/v1/rooms/{code}/live", s.liveRoom)
 	mux.HandleFunc("GET /api/v1/rooms/{code}/map.png", s.mapHandler)
@@ -151,7 +152,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, action string) (
 		if err := s.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM public.room_members WHERE room_id=$1 AND actor=$2)", rm.ID, actor).Scan(&isMember); err != nil {
 			return nil, err
 		}
-		if !isMember {
+		if !isMember && !s.isGlobalAdmin(ctx, actor) {
 			return nil, problem{"not_member", "Вы не состоите в этой комнате.", 403}
 		}
 	}

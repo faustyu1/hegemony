@@ -2,6 +2,9 @@ import type { components } from "./schema";
 export type Model = components["schemas"];
 export type Province = Model["Province"];
 export type State = Model["State"] & {
+  roomName?: string;
+  isHost?: boolean;
+  isAdmin?: boolean;
   seasonEndTick?: number;
   canCitizenAction?: boolean;
   worldNews?: { id: number; tick: number; body: string }[];
@@ -98,6 +101,7 @@ export interface MeProfile {
   displayName: string;
   webSession: boolean;
   botName?: string;
+  isAdmin?: boolean;
 }
 
 export interface RoomConfigInput {
@@ -319,6 +323,29 @@ export async function startRoom(code: string) {
 export async function deleteRoom(code: string) {
   return request<{ ok: boolean }>(`/rooms/${encodeURIComponent(code)}`, {
     method: "DELETE",
+  });
+}
+
+export async function hostAction(
+  code: string,
+  payload: {
+    action: "pause" | "resume" | "advance" | "finish" | "adjust" | "delete";
+    expectedTick: number;
+    countryId?: number;
+    reason?: string;
+    confirm?: string;
+    gold?: number;
+    food?: number;
+    industry?: number;
+  },
+) {
+  return request<{ id: number; tick: number }>(`/rooms/${encodeURIComponent(code)}/host-action`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": crypto.randomUUID(),
+    },
+    body: JSON.stringify(payload),
   });
 }
 

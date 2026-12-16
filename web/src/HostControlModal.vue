@@ -1,0 +1,387 @@
+<script setup lang="ts">
+import { FastForward, Flag, Pause, Play, Shield, X } from "@lucide/vue";
+import { computed, ref } from "vue";
+import { hostAction, type State } from "./api";
+
+const props = defineProps<{
+  code: string;
+  state: State;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+  updated: [];
+}>();
+
+const busy = ref(false);
+const error = ref("");
+const info = ref("");
+
+const finishReason = ref("Итоги партии");
+const finishConfirm = ref("");
+
+const selectedCountry = ref(0);
+const goldDelta = ref(0);
+const foodDelta = ref(0);
+const indDelta = ref(0);
+const adjustReason = ref("");
+
+const countries = computed(() => {
+  const seen = new Map<number, { id: number; name: string; color: string }>();
+  for (const p of props.state.provinces) {
+    if (p.ownerId && !seen.has(p.ownerId)) {
+      seen.set(p.ownerId, {
+        id: p.ownerId,
+        name: p.ownerName ?? `Страна #${p.ownerId}`,
+        color: p.ownerColor ?? "#444",
+      });
+    }
+  }
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+});
+
+async function runAction(payload: Parameters<typeof hostAction>[1], successText: string) {
+  busy.value = true;
+  error.value = "";
+  info.value = "";
+  try {
+    await hostAction(props.code, payload);
+    info.value = successText;
+    emit("updated");
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось выполнить действие.";
+  } finally {
+    busy.value = false;
+  }
+}
+
+function togglePause() {
+  const action = props.state.paused ? "resume" : "pause";
+  runAction(
+    { action, expectedTick: props.state.tick },
+    action === "pause" ? "Игра поставлена на паузу" : "Игра возобновлена",
+  );
+}
+
+function advanceNow() {
+  runAction(
+    { action: "advance", expectedTick: props.state.tick },
+    `Рассчитан день ${props.state.tick + 1}`,
+  );
+}
+
+function finishSeason() {
+  runAction(
+    {
+      action: "finish",
+      expectedTick: props.state.tick,
+      reason: finishReason.value.trim(),
+      confirm: finishConfirm.value.trim(),
+    },
+    "Сезон завершён, итоговый рейтинг зафиксирован",
+  );
+}
+
+function adjustCountry() {
+  if (!selectedCountry.value) {
+    error.value = "Выберите страну.";
+    return;
+  }
+  runAction(
+    {
+      action: "adjust",
+      expectedTick: props.state.tick,
+      countryId: selectedCountry.value,
+      gold: Math.round(goldDelta.value * 100),
+      food: Math.round(foodDelta.value * 100),
+      industry: Math.round(indDelta.value * 100),
+      reason: adjustReason.value.trim() || "Корректировка хоста",
+    },
+    "Ресурсы страны обновлены",
+  );
+}
+</script>
+<template>
+  <div
+    class="modal-backdrop"
+    role="dialog"
+    aria-modal="true"
+    @click.self="emit('close')"
+    @keydown.esc="emit('close')"
+  >
+    <div class="modal-shell">
+      <div class="modal-head">
+        <div class="head-title">
+          <Shield :size="20" class="accent" />
+          <div>
+            <h2>Управление комнатой</h2>
+            <p>
+              {{ state.roomName || code }} · День {{ state.tick }}
+              <template v-if="state.isAdmin"> · Админ</template>
+              <template v-else-if="state.isHost"> · Хост</template>
+            </p>
+          </div>
+        </div>
+        <button type="button" class="close-btn" aria-label="Закрыть" @click="emit('close')">
+          <X :size="18" />
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <p v-if="error" class="msg error" role="alert">{{ error }}</p>
+        <p v-if="info" class="msg ok">{{ info }}</p>
+
+        <section class="block">
+          <h3>Ход времени</h3>
+          <div class="btn-row">
+            <button
+              type="button"
+              class="btn secondary"
+              :disabled="busy || state.final"
+              @click="togglePause"
+            >
+              <Play v-if="state.paused" :size="16" />
+              <Pause v-else :size="16" />
+              {{ state.paused ? "Возобновить игру" : "Поставить на паузу" }}
+            </button>
+            <button
+              type="button"
+              class="btn primary"
+              :disabled="busy || state.paused || state.final"
+              @click="advanceNow"
+            >
+              <FastForward :size="16" /> Рассчитать день сейчас
+            </button>
+          </div>
+          <p class="hint">
+            Досрочный расчёт дня сработает сразу и перенесёт таймер следующего тика вперёд.
+          </p>
+        </section>
+
+        <section v-if="countries.length && !state.final" class="block">
+          <h3>Корректировка ресурсов страны</h3>
+          <select v-model.number="selectedCountry" class="select-input">
+            <option :value="0">Выберите страну</option>
+            <option v-for="c in countries" :key="c.id" :value="c.id">{{ c.name }}</option>
+          </select>
+          <div class="grid-3">
+            <label class="field">
+              <span>Золото</span>
+              <input v-model.number="goldDelta" type="number" step="50">
+            </label>
+            <label class="field">
+              <span>Еда</span>
+              <input v-model.number="foodDelta" type="number" step="50">
+            </label>
+            <label class="field">
+              <span>Пром.</span>
+              <input v-model.number="indDelta" type="number" step="20">
+            </label>
+          </div>
+          <label class="field">
+            <span>Причина</span>
+            <input v-model="adjustReason" type="text" placeholder="Компенсация или правка баланса">
+          </label>
+          <button
+            type="button"
+            class="btn secondary"
+            :disabled="busy || !selectedCountry"
+            @click="adjustCountry"
+          >
+            Применить корректировку
+          </button>
+        </section>
+
+        <section v-if="!state.final" class="block danger-block">
+          <h3><Flag :size="15" /> Завершить сезон досрочно</h3>
+          <label class="field">
+            <span>Причина</span>
+            <input v-model="finishReason" type="text">
+          </label>
+          <label class="field">
+            <span>Введите слово ЗАВЕРШИТЬ для подтверждения</span>
+            <input v-model="finishConfirm" type="text" placeholder="ЗАВЕРШИТЬ">
+          </label>
+          <button
+            type="button"
+            class="btn danger"
+            :disabled="busy || finishConfirm.trim() !== 'ЗАВЕРШИТЬ'"
+            @click="finishSeason"
+          >
+            Завершить сезон и подвести итоги
+          </button>
+        </section>
+      </div>
+    </div>
+  </div>
+</template>
+<style scoped>
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(8, 30, 39, 0.72);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.modal-shell {
+  width: min(560px, 100%);
+  max-height: 90dvh;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.modal-head {
+  background: var(--ink);
+  color: var(--paper);
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.head-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.accent {
+  color: var(--gold);
+}
+.head-title h2 {
+  margin: 0;
+  font: 600 18px / 1.2 var(--serif);
+}
+.head-title p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: rgba(250, 248, 239, 0.78);
+}
+.close-btn {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--paper);
+}
+.modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.block {
+  background: #fffdf7;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.block h3 {
+  margin: 0;
+  font: 600 16px / 1.25 var(--serif);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.btn {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.btn.primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+.btn.secondary {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+}
+.btn.danger {
+  border: 1px solid #e2b4ae;
+  background: #fdf2f0;
+  color: #9e3223;
+}
+.btn:disabled {
+  opacity: 0.5;
+}
+.hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.select-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.field span {
+  color: var(--muted);
+  font-weight: 500;
+}
+.field input {
+  min-height: 38px;
+  padding: 6px 10px;
+  margin-top: 0;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 14px;
+}
+.danger-block {
+  border-color: #e5c4be;
+}
+.msg {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.msg.error {
+  background: #f9e2df;
+  color: #8f261b;
+}
+.msg.ok {
+  background: #dceddf;
+  color: #1a593a;
+}
+@media (max-width: 540px) {
+  .btn-row,
+  .grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
