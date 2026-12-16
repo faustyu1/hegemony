@@ -222,14 +222,10 @@ type savedPact struct {
 }
 
 type savedRuin struct {
-	Province int    `json:"province"`
-	FormerID int64  `json:"formerId"`
-	Name     string `json:"name"`
-	Color    string `json:"color"`
-	Flag     string `json:"flag"`
-	Cause    string `json:"cause"`
-	Since    int64  `json:"since"`
-	Expires  int64  `json:"expires"`
+	Province int   `json:"province"`
+	FormerID int64 `json:"formerId"`
+	Since    int64 `json:"since"`
+	Expires  int64 `json:"expires"`
 }
 
 type savedNotice struct {
@@ -351,15 +347,18 @@ func (s *Server) handleRoomExport(w http.ResponseWriter, r *http.Request) {
 
 			// Bridges
 			bRows, err := tx.Query(rctx, "SELECT a, b FROM frontiers WHERE bridge ORDER BY a, b")
-			if err == nil {
-				for bRows.Next() {
-					var a, b int
-					if bRows.Scan(&a, &b) == nil {
-						wd.Bridges = append(wd.Bridges, [2]int{a, b})
-					}
-				}
-				bRows.Close()
+			if err != nil {
+				return err
 			}
+			for bRows.Next() {
+				var a, b int
+				if err := bRows.Scan(&a, &b); err != nil {
+					bRows.Close()
+					return err
+				}
+				wd.Bridges = append(wd.Bridges, [2]int{a, b})
+			}
+			bRows.Close()
 
 			// Alliances
 			aRows, err := tx.Query(rctx, `
@@ -367,51 +366,63 @@ func (s *Server) handleRoomExport(w http.ResponseWriter, r *http.Request) {
 					coalesce(array_agg(m.country_id ORDER BY m.joined) FILTER (WHERE m.country_id IS NOT NULL), '{}')
 				FROM alliances a LEFT JOIN allies m ON m.alliance_id = a.id
 				GROUP BY a.id ORDER BY a.id`)
-			if err == nil {
-				for aRows.Next() {
-					var al savedAlliance
-					if aRows.Scan(&al.ID, &al.Name, &al.Tag, &al.Leader, &al.Members) == nil {
-						wd.Alliances = append(wd.Alliances, al)
-					}
-				}
-				aRows.Close()
+			if err != nil {
+				return err
 			}
+			for aRows.Next() {
+				var al savedAlliance
+				if err := aRows.Scan(&al.ID, &al.Name, &al.Tag, &al.Leader, &al.Members); err != nil {
+					aRows.Close()
+					return err
+				}
+				wd.Alliances = append(wd.Alliances, al)
+			}
+			aRows.Close()
 
 			// Pacts
 			pkRows, err := tx.Query(rctx, "SELECT a, b, kind, active, working, expires, duration FROM pacts ORDER BY id")
-			if err == nil {
-				for pkRows.Next() {
-					var pk savedPact
-					if pkRows.Scan(&pk.A, &pk.B, &pk.Kind, &pk.Active, &pk.Working, &pk.Expires, &pk.Duration) == nil {
-						wd.Pacts = append(wd.Pacts, pk)
-					}
-				}
-				pkRows.Close()
+			if err != nil {
+				return err
 			}
+			for pkRows.Next() {
+				var pk savedPact
+				if err := pkRows.Scan(&pk.A, &pk.B, &pk.Kind, &pk.Active, &pk.Working, &pk.Expires, &pk.Duration); err != nil {
+					pkRows.Close()
+					return err
+				}
+				wd.Pacts = append(wd.Pacts, pk)
+			}
+			pkRows.Close()
 
 			// Ruins
-			rRows, err := tx.Query(rctx, "SELECT province, former_id, name, color, flag, cause, since, expires FROM ruins ORDER BY province")
-			if err == nil {
-				for rRows.Next() {
-					var rn savedRuin
-					if rRows.Scan(&rn.Province, &rn.FormerID, &rn.Name, &rn.Color, &rn.Flag, &rn.Cause, &rn.Since, &rn.Expires) == nil {
-						wd.Ruins = append(wd.Ruins, rn)
-					}
-				}
-				rRows.Close()
+			rRows, err := tx.Query(rctx, "SELECT province, former_id, since, expires FROM ruins ORDER BY province")
+			if err != nil {
+				return err
 			}
+			for rRows.Next() {
+				var rn savedRuin
+				if err := rRows.Scan(&rn.Province, &rn.FormerID, &rn.Since, &rn.Expires); err != nil {
+					rRows.Close()
+					return err
+				}
+				wd.Ruins = append(wd.Ruins, rn)
+			}
+			rRows.Close()
 
 			// Recent notices
 			nRows, err := tx.Query(rctx, "SELECT country_id, tick, body FROM notices ORDER BY id DESC LIMIT 100")
-			if err == nil {
-				for nRows.Next() {
-					var n savedNotice
-					if nRows.Scan(&n.CountryID, &n.Tick, &n.Body) == nil {
-						wd.Notices = append(wd.Notices, n)
-					}
-				}
-				nRows.Close()
+			if err != nil {
+				return err
 			}
+			for nRows.Next() {
+				var n savedNotice
+				if err := nRows.Scan(&n.CountryID, &n.Tick, &n.Body); err != nil {
+					nRows.Close()
+					return err
+				}
+				wd.Notices = append(wd.Notices, n)
+			}
+			nRows.Close()
 			return nil
 		})
 		if err != nil {
@@ -625,11 +636,13 @@ func (s *Server) handleRoomImport(w http.ResponseWriter, r *http.Request) (any, 
 			if fid == 0 {
 				continue
 			}
-			_, _ = tx.Exec(ctx, `
-				INSERT INTO ruins(province, former_id, name, color, flag, cause, since, expires)
-				VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
-				rn.Province, fid, rn.Name, rn.Color, rn.Flag, rn.Cause, rn.Since, rn.Expires,
-			)
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO ruins(province, former_id, since, expires)
+				VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+				rn.Province, fid, rn.Since, rn.Expires,
+			); err != nil {
+				return err
+			}
 		}
 
 		for i := len(wd.Notices) - 1; i >= 0; i-- {
