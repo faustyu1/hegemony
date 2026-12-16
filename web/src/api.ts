@@ -245,11 +245,58 @@ export async function fetchMe(): Promise<MeProfile> {
   return request<MeProfile>("/me");
 }
 
+export type ServerStats = {
+  memoryAllocMb: number;
+  memorySysMb: number;
+  goroutines: number;
+  uptimeSeconds: number;
+  wsClients: number;
+  dbSizeMb: number;
+  roomsLobby: number;
+  roomsRunning: number;
+  roomsFinished: number;
+  activeCountries: number;
+  totalPlayers: number;
+};
+
+export type ShowcaseMapItem = {
+  id: string;
+  label: string;
+  config: MapConfig;
+  stats: MapStats;
+  map: {
+    provinces: Model["Province"][];
+    borders: { a: number; b: number; river: boolean; bridge: boolean }[];
+  };
+};
+
+export async function fetchShowcaseMaps(): Promise<{ items: ShowcaseMapItem[] }> {
+  return request("/showcase-maps");
+}
+
 export async function fetchAdminRooms(): Promise<{
   totalPlayers: number;
+  stats?: ServerStats;
   rooms: RoomSummary[];
 }> {
   return request("/admin/rooms");
+}
+
+export function exportRoomSaveUrl(code: string): string {
+  return `/api/v1/rooms/${encodeURIComponent(code)}/export`;
+}
+
+export async function importRoomSave(rawJson: string): Promise<{
+  ok: boolean;
+  code: string;
+  status: string;
+  name: string;
+}> {
+  return request("/rooms/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: rawJson,
+  });
 }
 
 export async function fetchRooms(): Promise<{

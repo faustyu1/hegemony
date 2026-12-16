@@ -88,8 +88,11 @@ func (s *Server) Handler() http.Handler {
 	// Lobby & room management routes.
 	mux.HandleFunc("GET /api/v1/me", s.jsonEndpoint(s.handleMe))
 	mux.HandleFunc("GET /api/v1/admin/rooms", s.jsonEndpoint(s.handleAdminRooms))
+	mux.HandleFunc("GET /api/v1/showcase-maps", s.jsonEndpoint(s.handleShowcaseMaps))
 	mux.HandleFunc("GET /api/v1/rooms", s.jsonEndpoint(s.handleRoomsList))
 	mux.HandleFunc("POST /api/v1/rooms", s.jsonEndpoint(s.handleRoomCreate))
+	mux.HandleFunc("POST /api/v1/rooms/import", s.jsonEndpoint(s.handleRoomImport))
+	mux.HandleFunc("GET /api/v1/rooms/{code}/export", s.handleRoomExport)
 	mux.HandleFunc("POST /api/v1/maps/preview", s.jsonEndpoint(s.handleMapPreview))
 	mux.HandleFunc("GET /api/v1/rooms/by-code/{code}/preview", s.jsonEndpoint(s.handleRoomPreviewByCode))
 	mux.HandleFunc("GET /api/v1/rooms/{code}", s.jsonEndpoint(s.handleRoomDetail))

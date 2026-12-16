@@ -5,6 +5,7 @@ import {
   Compass,
   Flame,
   Handshake,
+  Layers,
   Map as MapIcon,
   Sparkles,
   Swords,
@@ -15,6 +16,7 @@ import { onMounted, onUnmounted, ref } from "vue";
 const emit = defineEmits<{ close: [] }>();
 
 const sections = [
+  { id: "lobby", label: "Лобби и сохранения", icon: Layers },
   { id: "start", label: "Старт и день", icon: Compass },
   { id: "ui", label: "Экран и карта", icon: MapIcon },
   { id: "economy", label: "Экономика", icon: Coins },
@@ -25,7 +27,7 @@ const sections = [
 ] as const;
 
 type SectionId = (typeof sections)[number]["id"];
-const active = ref<SectionId>("start");
+const active = ref<SectionId>("lobby");
 const body = ref<HTMLElement>();
 
 function select(id: SectionId) {
@@ -79,7 +81,59 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
         </nav>
 
         <section ref="body" class="wiki-body">
-          <template v-if="active === 'start'">
+          <template v-if="active === 'lobby'">
+            <h3>Комнаты и лобби</h3>
+            <p>
+              В «Гегемонии» нет одного общего сервера — каждая партия проходит в отдельной
+              <b>комнате</b> со своей картой, темпом и составом игроков. Одновременно можно участвовать
+              до <b>5 активных комнат</b> и переключаться между ними кнопкой <b>«← Лобби»</b> в шапке.
+            </p>
+
+            <h4>Как создать свою игру</h4>
+            <ul>
+              <li>
+                Нажмите <b>«Создать комнату»</b> в хабе лобби и настройте карту с живым предпросмотром:
+                <b>24–400 провинций</b>, режим воды (<b>Без моря</b>, <b>Материк</b>, <b>Архипелаг</b>,
+                <b>Острова</b>), <b>островность</b>, <b>реки</b>, <b>холмы</b> и <b>сид</b>.
+              </li>
+              <li>
+                Выберите видимость: <b>Публичная</b> (видна всем в списке «Публичные лобби») или
+                <b>Приватная</b> (вход только по ссылке или коду комнаты).
+              </li>
+              <li>
+                Настройте темп: классика <b>3 часа</b>, ускоренные <b>1 ч / 30 мин</b>, блиц <b>5 мин</b>
+                или любой интервал от 1 до 1440 минут, плюс тумблер <b>ночной паузы</b> (00:00–09:00 МСК)
+                и длительность сезона.
+              </li>
+              <li>
+                Скопируйте ссылку-приглашение и отправьте друзьям: даже если человек ещё не вошёл в
+                аккаунт, ссылка запомнится после авторизации через Telegram и сразу предложит вступить.
+              </li>
+            </ul>
+
+            <h4>Управление комнатой (Пульт хоста)</h4>
+            <p>
+              После старта игры у хоста в верхней шапке появляется кнопка <b>«Пульт»</b> — там можно
+              поставить партию на паузу, рассчитать день досрочно (если все уже походили),
+              скорректировать ресурсы страны или завершить сезон.
+            </p>
+
+            <h4>Сохранение и загрузка (<code>.hegemony.json</code>)</h4>
+            <ul>
+              <li>
+                <b>Экспорт:</b> в «Пульте» хоста (или глобальной админке) нажмите
+                <b>«Скачать сохранение»</b> — скачается компактный файл <code>.hegemony.json</code> с
+                картой, настройками, странами, провинциями, альянсами и текущим днём.
+              </li>
+              <li>
+                <b>Импорт:</b> в хабе лобби нажмите <b>«Загрузить»</b> и выберите файл сохранения. Сервер
+                создаст новую комнату с этим миром (запущенная партия открывается на паузе, чтобы
+                участники успели войти до первого тика).
+              </li>
+            </ul>
+          </template>
+
+          <template v-else-if="active === 'start'">
             <h3>Как устроен мир</h3>
             <p>
               Все игроки живут на одной карте из <b>560 провинций</b>. Вы можете основать собственную
@@ -757,8 +811,10 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
 }
 
 .wiki-body {
+  min-width: 0;
   padding: 24px 28px 32px;
   overflow-y: auto;
+  overflow-x: hidden;
   line-height: 1.6;
 }
 
@@ -834,20 +890,31 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
 @media (max-width: 720px) {
   .wiki-backdrop {
     padding: 0;
+    place-items: stretch;
   }
 
   .wiki-shell {
+    width: 100%;
+    max-width: 100vw;
     height: 100dvh;
     border-radius: 0;
     border: none;
   }
 
   .wiki-head {
-    padding: 14px 16px;
+    padding: max(12px, env(safe-area-inset-top)) 14px 12px;
+  }
+
+  .wiki-title h2 {
+    font-size: 18px;
+  }
+
+  .wiki-title p {
+    font-size: 12px;
   }
 
   .wiki-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
 
@@ -859,17 +926,36 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
     overflow-x: auto;
     overflow-y: hidden;
     gap: 6px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .wiki-nav::-webkit-scrollbar {
+    display: none;
   }
 
   .wiki-nav button {
     white-space: nowrap;
     flex-shrink: 0;
     padding: 8px 12px;
-    min-height: 38px;
+    min-height: 36px;
   }
 
   .wiki-body {
-    padding: 18px 16px 28px;
+    padding: 16px 14px max(28px, env(safe-area-inset-bottom));
+  }
+
+  .wiki-body h3 {
+    font-size: 20px;
+  }
+
+  .wiki-body table {
+    font-size: 13px;
+  }
+
+  .wiki-body th,
+  .wiki-body td {
+    padding: 8px 10px;
   }
 }
 </style>

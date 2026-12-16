@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import {
+  Activity,
   ArrowRight,
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Crown,
+  Download,
   Globe,
   Link2,
   Lock,
@@ -12,19 +16,23 @@ import {
   RefreshCw,
   Shield,
   Trash2,
+  Upload,
   Users,
   X,
 } from "@lucide/vue";
 import { computed, onMounted, ref } from "vue";
 import {
   deleteRoom,
+  exportRoomSaveUrl,
   fetchAdminRooms,
   fetchRoomPreview,
   fetchRooms,
   formatTickInterval,
+  importRoomSave,
   joinRoom,
   type MeProfile,
   type RoomSummary,
+  type ServerStats,
 } from "./api";
 
 const props = defineProps<{
@@ -51,7 +59,19 @@ const joining = ref(false);
 const adminOpen = ref(false);
 const adminLoading = ref(false);
 const adminPlayers = ref(0);
+const adminStats = ref<ServerStats>();
+const adminStatsOpen = ref(false);
 const adminRooms = ref<RoomSummary[]>([]);
+const fileInput = ref<HTMLInputElement>();
+const importing = ref(false);
+
+function formatUptime(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  if (h >= 24) return `${Math.floor(h / 24)}д ${h % 24}ч`;
+  if (h > 0) return `${h}ч ${m}м`;
+  return `${m}м`;
+}
 
 async function openAdmin() {
   adminOpen.value = true;
@@ -59,11 +79,30 @@ async function openAdmin() {
   try {
     const data = await fetchAdminRooms();
     adminPlayers.value = data.totalPlayers;
+    adminStats.value = data.stats;
     adminRooms.value = data.rooms;
   } catch (e) {
     error.value = e instanceof Error ? e.message : "Не удалось загрузить админку.";
   } finally {
     adminLoading.value = false;
+  }
+}
+
+async function onImportFile(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  importing.value = true;
+  error.value = "";
+  try {
+    const text = await file.text();
+    const res = await importRoomSave(text);
+    emit("openRoom", { code: res.code, status: res.status });
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : "Не удалось загрузить сохранение.";
+  } finally {
+    importing.value = false;
   }
 }
 
@@ -179,14 +218,34 @@ onMounted(async () => {
       </div>
       <div class="hub-right">
         <span class="player-pill">{{ me.displayName }}</span>
-        <button v-if="me.isAdmin" type="button" class="ghost-btn admin-trigger" @click="openAdmin">
-          <Shield :size="16" /> Админка
+        <button
+          v-if="me.isAdmin"
+          type="button"
+          class="ghost-btn admin-trigger"
+          title="Глобальная админка"
+          aria-label="Глобальная админка"
+          @click="openAdmin"
+        >
+          <Shield :size="16" /><span class="btn-label">Админка</span>
         </button>
-        <button type="button" class="ghost-btn" @click="emit('wiki')">
-          <BookOpen :size="16" /> Вики
+        <button
+          type="button"
+          class="ghost-btn"
+          title="Вики по игре"
+          aria-label="Вики по игре"
+          @click="emit('wiki')"
+        >
+          <BookOpen :size="16" /><span class="btn-label">Вики</span>
         </button>
-        <button v-if="me.webSession" type="button" class="ghost-btn" @click="emit('logout')">
-          <LogOut :size="16" /> Выйти
+        <button
+          v-if="me.webSession"
+          type="button"
+          class="ghost-btn"
+          title="Выйти из аккаунта"
+          aria-label="Выйти из аккаунта"
+          @click="emit('logout')"
+        >
+          <LogOut :size="16" /><span class="btn-label">Выйти</span>
         </button>
       </div>
     </div>
@@ -228,22 +287,49 @@ onMounted(async () => {
       </div>
 
       <section class="hero-actions">
-        <button
-          type="button"
-          class="create-btn"
-          :disabled="activeCount >= maxActive"
-          @click="emit('create')"
-        >
-          <Plus :size="18" /> Создать комнату
-        </button>
-        <form class="code-form" @submit.prevent="enterByCode">
-          <Link2 :size="16" class="code-icon" />
-          <input v-model="joinInput" type="text" placeholder="Код или ссылка на комнату">
-          <button type="submit" :disabled="joining || !joinInput.trim()">Найти</button>
-        </form>
-        <button type="button" class="ghost-btn" :disabled="loading" @click="load">
-          <RefreshCw :size="16" /> Обновить
-        </button>
+        <div class="hero-primary-group">
+          <button
+            type="button"
+            class="create-btn"
+            :disabled="activeCount >= maxActive"
+            @click="emit('create')"
+          >
+            <Plus :size="18" /> Создать комнату
+          </button>
+          <button
+            type="button"
+            class="ghost-btn"
+            :disabled="importing || activeCount >= maxActive"
+            title="Загрузить комнату из файла .hegemony.json"
+            @click="fileInput?.click()"
+          >
+            <Upload :size="16" /> {{ importing ? "Загрузка…" : "Загрузить" }}
+          </button>
+          <input
+            ref="fileInput"
+            type="file"
+            accept=".json,.hegemony.json,application/json"
+            class="hidden-file"
+            @change="onImportFile"
+          >
+        </div>
+        <div class="hero-search-group">
+          <form class="code-form" @submit.prevent="enterByCode">
+            <Link2 :size="16" class="code-icon" />
+            <input v-model="joinInput" type="text" placeholder="Код или ссылка на комнату">
+            <button type="submit" :disabled="joining || !joinInput.trim()">Найти</button>
+          </form>
+          <button
+            type="button"
+            class="ghost-btn refresh-btn"
+            :disabled="loading"
+            title="Обновить список"
+            aria-label="Обновить список"
+            @click="load"
+          >
+            <RefreshCw :size="16" /><span class="btn-label">Обновить</span>
+          </button>
+        </div>
       </section>
 
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
@@ -369,6 +455,52 @@ onMounted(async () => {
           </div>
         </div>
         <div class="admin-body">
+          <div v-if="adminStats" class="stats-accordion">
+            <button
+              type="button"
+              class="stats-toggle"
+              :aria-expanded="adminStatsOpen"
+              @click="adminStatsOpen = !adminStatsOpen"
+            >
+              <span class="stats-toggle-title">
+                <Activity :size="16" />
+                Ресурсы сервера · {{ adminStats.memoryAllocMb }} МБ RAM ·
+                {{ adminStats.roomsRunning }} актив. игр · {{ adminStats.wsClients }} онлайн
+              </span>
+              <ChevronUp v-if="adminStatsOpen" :size="16" />
+              <ChevronDown v-else :size="16" />
+            </button>
+            <div v-if="adminStatsOpen" class="stats-grid">
+              <div class="stat-cell">
+                <span>Память Go</span>
+                <strong>{{ adminStats.memoryAllocMb }} / {{ adminStats.memorySysMb }} МБ</strong>
+              </div>
+              <div class="stat-cell">
+                <span>База данных</span>
+                <strong>{{ adminStats.dbSizeMb }} МБ</strong>
+              </div>
+              <div class="stat-cell">
+                <span>Горутины / WS</span>
+                <strong>{{ adminStats.goroutines }} / {{ adminStats.wsClients }}</strong>
+              </div>
+              <div class="stat-cell">
+                <span>Аптайм</span>
+                <strong>{{ formatUptime(adminStats.uptimeSeconds) }}</strong>
+              </div>
+              <div class="stat-cell">
+                <span>Комнаты (лобби / игра / финал)</span>
+                <strong
+                  >{{ adminStats.roomsLobby }} / {{ adminStats.roomsRunning }} /
+                  {{ adminStats.roomsFinished }}</strong
+                >
+              </div>
+              <div class="stat-cell">
+                <span>Игроков / Стран</span>
+                <strong>{{ adminStats.totalPlayers }} / {{ adminStats.activeCountries }}</strong>
+              </div>
+            </div>
+          </div>
+
           <p v-if="adminLoading" class="empty">Загрузка всех комнат…</p>
           <p v-else-if="!adminRooms.length" class="empty">Комнат на сервере пока нет.</p>
           <ul v-else class="admin-list">
@@ -392,6 +524,14 @@ onMounted(async () => {
                 </div>
               </div>
               <div class="admin-row-actions">
+                <a
+                  :href="exportRoomSaveUrl(r.code)"
+                  class="admin-icon-link"
+                  title="Скачать сохранение (.hegemony.json)"
+                  aria-label="Скачать сохранение"
+                >
+                  <Download :size="15" />
+                </a>
                 <a
                   v-if="r.status !== 'lobby'"
                   :href="`/admin?room=${encodeURIComponent(r.code)}`"
@@ -522,6 +662,21 @@ onMounted(async () => {
   flex-wrap: wrap;
   gap: 12px;
   align-items: center;
+}
+.hero-primary-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hero-search-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 260px;
+}
+.hidden-file {
+  display: none;
 }
 .create-btn {
   height: 44px;
@@ -863,9 +1018,147 @@ onMounted(async () => {
   background: #fdf2f0;
   color: #9e3223;
 }
+.admin-icon-link {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.stats-accordion {
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fffdf7;
+  overflow: hidden;
+}
+.stats-toggle {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+}
+.stats-toggle-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+  padding: 0 12px 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.stat-cell {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stat-cell span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.stat-cell strong {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 @media (max-width: 640px) {
-  .player-pill {
+  .hub-bar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .brand {
+    font-size: 19px;
+  }
+  .hub-right {
+    gap: 6px;
+  }
+  .player-pill,
+  .hub-bar .btn-label,
+  .refresh-btn .btn-label {
     display: none;
+  }
+  .hub-bar .ghost-btn {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .hero-primary-group {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  .create-btn {
+    justify-content: center;
+  }
+  .hero-search-group {
+    min-width: 0;
+    width: 100%;
+  }
+  .code-form {
+    min-width: 0;
+    width: 100%;
+  }
+  .code-form input {
+    font-size: 16px;
+  }
+  .refresh-btn {
+    width: 44px;
+    padding: 0;
+    flex-shrink: 0;
+  }
+  .room-grid {
+    grid-template-columns: 1fr;
+  }
+  .admin-backdrop {
+    padding: 0;
+  }
+  .admin-modal {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .admin-head {
+    padding: 12px 14px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .admin-body {
+    padding: 12px 14px max(20px, env(safe-area-inset-bottom));
+  }
+  .admin-list li {
+    padding: 12px;
+  }
+  .admin-row-actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 </style>

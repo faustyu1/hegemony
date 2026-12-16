@@ -40,6 +40,16 @@ func newHub() *Hub {
 	}
 }
 
+func (h *Hub) connections() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	total := len(h.listeners)
+	for _, rc := range h.rooms {
+		total += len(rc.listeners)
+	}
+	return total
+}
+
 func (h *Hub) broadcastRoom(roomID, revision int64) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()

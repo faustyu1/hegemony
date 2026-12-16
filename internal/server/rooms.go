@@ -908,8 +908,10 @@ func (s *Server) handleAdminRooms(w http.ResponseWriter, r *http.Request) (any, 
 		_ = json.Unmarshal(statsBytes, &item.MapStats)
 		rooms = append(rooms, item)
 	}
+	stats := s.collectServerStats(ctx, rooms, totalPlayers)
 	return map[string]any{
 		"totalPlayers": totalPlayers,
+		"stats":        stats,
 		"rooms":        rooms,
 	}, rows.Err()
 }

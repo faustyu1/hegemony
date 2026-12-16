@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { FastForward, Flag, Pause, Play, Shield, X } from "@lucide/vue";
+import { Download, FastForward, Flag, Pause, Play, Shield, X } from "@lucide/vue";
 import { computed, ref } from "vue";
-import { hostAction, type State } from "./api";
+import { exportRoomSaveUrl, hostAction, type State } from "./api";
 
 const props = defineProps<{
   code: string;
@@ -155,6 +155,19 @@ function adjustCountry() {
           </div>
           <p class="hint">
             Досрочный расчёт дня сработает сразу и перенесёт таймер следующего тика вперёд.
+          </p>
+        </section>
+
+        <section class="block">
+          <h3>Сохранение партии</h3>
+          <div class="btn-row">
+            <a :href="exportRoomSaveUrl(code)" class="btn secondary save-link">
+              <Download :size="16" /> Скачать сохранение (.hegemony.json)
+            </a>
+          </div>
+          <p class="hint">
+            Портативный файл с картой, странами и текущим днём. Его можно загрузить обратно в лобби
+            кнопкой «Загрузить».
           </p>
         </section>
 
@@ -380,7 +393,24 @@ function adjustCountry() {
   background: #dceddf;
   color: #1a593a;
 }
+.save-link {
+  text-decoration: none;
+  grid-column: 1 / -1;
+}
 @media (max-width: 540px) {
+  .modal-backdrop {
+    padding: 0;
+  }
+  .modal-shell {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .field input,
+  .select-input {
+    font-size: 16px;
+  }
   .btn-row,
   .grid-3 {
     grid-template-columns: 1fr;
