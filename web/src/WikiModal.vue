@@ -51,7 +51,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
     @keydown.esc="emit('close')"
   >
     <article class="wiki-shell">
-      <header class="wiki-head">
+      <div class="wiki-head">
         <div class="wiki-title">
           <BookOpen :size="22" />
           <div>
@@ -62,7 +62,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
         <button type="button" class="wiki-close" aria-label="Закрыть вики" @click="emit('close')">
           <X :size="20" />
         </button>
-      </header>
+      </div>
 
       <div class="wiki-layout">
         <nav class="wiki-nav" aria-label="Разделы вики">
