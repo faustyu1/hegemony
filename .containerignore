@@ -1,0 +1,9 @@
+**
+!.build/
+!.build/server
+!web/
+!web/dist/
+!web/dist/**
+web/node_modules/
+web/src/
+.env

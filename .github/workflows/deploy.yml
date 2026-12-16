@@ -1,0 +1,18 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  deploy:
+    uses: faustyu1/deploy-templates/.github/workflows/deploy-docker.yml@main
+    with:
+      compose_file: compose.prod.yaml
+      dockerfile: Dockerfile
+    secrets: inherit

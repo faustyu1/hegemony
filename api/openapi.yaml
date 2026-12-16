@@ -1,0 +1,3635 @@
+openapi: 3.1.0
+info:
+  title: Гегемония
+  version: 1.1.0
+  description: Локальный профиль, подписанный запуск Mini App или сеанс сайта через Telegram. Суммы ресурсов
+    и ставки в сотых. После команды перечитайте /state. Для повтора используйте тот же ключ и тело. Управление
+    доступно на отдельном порту.
+servers:
+- url: /api/v1
+security:
+- Profile: []
+- TelegramPlayer: []
+- TelegramWebsite: []
+paths:
+  /health:
+    get:
+      tags:
+      - Мир
+      operationId: health
+      summary: Проверить подключение к БД
+      x-stage: available
+      security: []
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          $ref: '#/components/responses/E503'
+  /state:
+    get:
+      tags:
+      - Мир
+      operationId: getState
+      summary: Получить карту и личное состояние
+      x-stage: available
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/State'
+          headers:
+            ETag:
+              schema:
+                type: string
+            X-Server-Time:
+              description: Момент ответа сервера в миллисекундах Unix для синхронизации таймера.
+              schema:
+                type: integer
+                format: int64
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '304':
+          description: Мир не изменился. Предыдущий снимок актуален.
+          headers:
+            ETag:
+              schema:
+                type: string
+            X-Server-Time:
+              description: Момент ответа сервера в миллисекундах Unix для синхронизации таймера.
+              schema:
+                type: integer
+                format: int64
+      parameters:
+      - in: query
+        name: passive
+        schema:
+          type: boolean
+          default: false
+        description: Фоновое обновление без продления активности.
+      - in: header
+        name: If-None-Match
+        description: ETag последнего снимка этого профиля. Учитывается при passive=true.
+        schema:
+          type: string
+      security:
+      - {}
+      - Profile: []
+      - TelegramPlayer: []
+      - TelegramWebsite: []
+  /countries:
+    post:
+      tags:
+      - Мир
+      operationId: foundCountry
+      summary: Основать город
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Found'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+        '422':
+          description: Неприемлемое выражение. Исправьте текст и повторите отправку.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /provinces/{id}/build:
+    post:
+      tags:
+      - Мир
+      operationId: build
+      summary: Построить здание по цене сервера
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Build'
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /country/policy:
+    put:
+      tags:
+      - Мир
+      operationId: setPolicy
+      summary: Изменить налог и границы
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Policy'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /ranking:
+    get:
+      tags:
+      - Мир
+      operationId: ranking
+      summary: Получить рейтинг
+      x-stage: available
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Leaderboard'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+  /country/council:
+    get:
+      tags:
+      - Мир
+      operationId: council
+      summary: Состав и заявки
+      x-stage: available
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Council'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+  /country/invites:
+    post:
+      tags:
+      - Мир
+      operationId: invite
+      summary: Создать приглашение
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invite'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /country/invites/revoke:
+    post:
+      tags:
+      - Управление
+      operationId: revoke
+      summary: Отозвать приглашение
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /country/join:
+    post:
+      tags:
+      - Управление
+      operationId: join
+      summary: Принять приглашение
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /country/recruiting:
+    post:
+      tags:
+      - Управление
+      operationId: recruiting
+      summary: Изменить набор
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecruitingRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /applications:
+    post:
+      tags:
+      - Управление
+      operationId: apply
+      summary: Подать заявку
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /applications/{id}/decision:
+    post:
+      tags:
+      - Управление
+      operationId: reviewApplication
+      summary: Решить по заявке
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewApplicationRequest'
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /members/{id}/role:
+    post:
+      tags:
+      - Управление
+      operationId: assign
+      summary: Назначить должность
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignRequest'
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /country/membership:
+    post:
+      tags:
+      - Управление
+      operationId: membership
+      summary: Выйти или распустить страну
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MembershipRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /country/capital:
+    post:
+      tags:
+      - Управление
+      operationId: capital
+      summary: Перенести столицу
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapitalRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /country/focus:
+    post:
+      tags:
+      - Управление
+      operationId: focus
+      summary: Начать исследование
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FocusRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /buildings/{id}/demolish:
+    post:
+      tags:
+      - Управление
+      operationId: demolish
+      summary: Снести здание
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemolishRequest'
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+      description: Идентификатор равен номеру провинции × 10 + номер слота от 1 до 5. Сервер сверяет вид
+        постройки.
+  /bridges:
+    post:
+      tags:
+      - Территории
+      operationId: bridge
+      summary: Построить мост
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BridgeRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /colonies:
+    post:
+      tags:
+      - Территории
+      operationId: colonize
+      summary: Начать колонизацию
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ColonizeRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /provinces/{id}/recruit:
+    post:
+      tags:
+      - Территории
+      operationId: recruit
+      summary: Нанять отряд
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecruitRequest'
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /orders:
+    post:
+      tags:
+      - Территории
+      operationId: order
+      summary: Передвинуть отряд или начать штурм
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+      description: move переводит отряд на свою или союзную землю. assault разрешён по сухопутной границе.
+        Между действующими портами доступен морской переход крейсеров. naval разрешает бой флотов без
+        смены владельца земли.
+  /strikes:
+    post:
+      tags:
+      - Территории
+      operationId: strike
+      summary: Дистанционное действие
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StrikeRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /resistance:
+    post:
+      tags:
+      - Территории
+      operationId: revolt
+      summary: Начать восстание
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevoltRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /diplomacy:
+    get:
+      tags:
+      - Мир
+      operationId: relations
+      summary: Обзор договоров и альянсов
+      x-stage: available
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Relations'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+  /alliances:
+    post:
+      tags:
+      - Дипломатия
+      operationId: alliance
+      summary: Создать альянс
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AllianceRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+        '422':
+          description: Неприемлемое выражение. Исправьте текст и повторите отправку.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /alliance/invitations:
+    post:
+      tags:
+      - Дипломатия
+      operationId: ally
+      summary: Пригласить страну
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AllyRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /alliance/invitations/{id}/decision:
+    post:
+      tags:
+      - Дипломатия
+      operationId: reviewAlly
+      summary: Ответить на приглашение
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewAllyRequest'
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /alliance/members:
+    post:
+      tags:
+      - Дипломатия
+      operationId: removeAlly
+      summary: Исключить страну или выйти
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveAllyRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /alliance/deposits:
+    post:
+      tags:
+      - Дипломатия
+      operationId: deposit
+      summary: Внести золото
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepositRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /pacts:
+    post:
+      tags:
+      - Дипломатия
+      operationId: pact
+      summary: Предложить договор или объявить войну
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PactRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /pacts/{id}/decision:
+    post:
+      tags:
+      - Дипломатия
+      operationId: reviewPact
+      summary: Ответить или отозвать договор
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewPactRequest'
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /market/orders:
+    get:
+      tags:
+      - Рынок
+      operationId: listOrders
+      summary: Открытые предложения
+      x-stage: available
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderList'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+    post:
+      tags:
+      - Рынок
+      operationId: createOrder
+      summary: Создать ордер
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Order'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+      description: Цена еды 100, промышленности 300 сотых золота. Совпадение по объёму. Комиссия продавца
+        5%. Срок 8 тиков. До 5 открытых заявок. Суммарный оборот с резервами до 300 золота за 8 тиков.
+  /market/orders/{id}/decision:
+    post:
+      tags:
+      - Рынок
+      operationId: settleOrder
+      summary: Отменить свою заявку
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettleOrderRequest'
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /market/contracts:
+    get:
+      tags:
+      - Рынок
+      operationId: listContracts
+      summary: Открытые предложения
+      x-stage: available
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContractList'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+    post:
+      tags:
+      - Рынок
+      operationId: createContract
+      summary: Создать контракт
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Contract'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+      description: Суммы в сотых, равная стоимость по фиксированному курсу, комиссия 5%. Аренда только
+        между союзниками. Общий лимит с биржей 300 золота за 8 тиков.
+  /market/contracts/{id}/decision:
+    post:
+      tags:
+      - Рынок
+      operationId: settleContract
+      summary: Исполнить или закрыть контракт
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettleContractRequest'
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /audit:
+    get:
+      tags:
+      - Контроль
+      operationId: audit
+      summary: Последние 200 операций и сигналы за 8 дней
+      x-stage: local
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Audit'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+      servers:
+      - url: http://127.0.0.1:18088/api/v1
+      security:
+      - {}
+      - TelegramAdmin: []
+      description: Только порт оператора. В режиме local без авторизации на loopback. В режиме telegram
+        требуется подписанный initData. Иначе доступ закрыт.
+      parameters:
+      - name: before
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+        description: Записи с id меньше указанного. По 200 строк.
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 128
+        description: Поиск по названию страны, коду операции, ключу и номеру земли за весь сезон.
+  /admin/actions:
+    post:
+      tags:
+      - Контроль
+      operationId: adminAction
+      summary: Управление миром и странами
+      x-stage: local
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminResult'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+      servers:
+      - url: http://127.0.0.1:18088/api/v1
+      security:
+      - {}
+      - TelegramAdmin: []
+      description: Ручная смена дня доступна только через панель администратора при clock.phase=day. Это
+        дополнительный расчёт с резервной копией. Плановый срок сохраняется.
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminAction'
+  /admin/backups/{name}:
+    get:
+      tags:
+      - Контроль
+      operationId: getBackup
+      summary: Скачать архив PostgreSQL
+      x-stage: local
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+      servers:
+      - url: http://127.0.0.1:18088/api/v1
+      security:
+      - {}
+      - TelegramAdmin: []
+      description: Только порт оператора. В режиме local без авторизации на loopback. В режиме telegram
+        требуется подписанный initData. Иначе доступ закрыт.
+      parameters:
+      - name: name
+        in: path
+        schema:
+          type: string
+        required: true
+  /country/messages:
+    post:
+      tags:
+      - Управление
+      operationId: postMessage
+      summary: Написать в чат или провести опрос
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageRequest'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+        '422':
+          description: Неприемлемое выражение. Исправьте текст и повторите отправку.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /country/messages/{id}/vote:
+    post:
+      tags:
+      - Управление
+      operationId: vote
+      summary: Проголосовать по вопросу
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoteRequest'
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - $ref: '#/components/parameters/CommandKey'
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+  /map:
+    get:
+      tags:
+      - Мир
+      operationId: publicMap
+      summary: Карта мира без частных данных
+      x-stage: available
+      security: []
+      responses:
+        '200':
+          description: Карта мира без частных данных
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/State'
+        '503':
+          description: Сервис временно недоступен
+  /map.png:
+    get:
+      tags:
+      - Мир
+      operationId: publicPNG
+      summary: Карта мира для публикации
+      x-stage: available
+      security: []
+      responses:
+        '200':
+          description: Карта мира для публикации
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '503':
+          description: Сервис временно недоступен
+  /live:
+    get:
+      tags:
+      - Мир
+      operationId: liveUpdates
+      summary: WebSocket с номером версии мира
+      x-stage: available
+      security: []
+      responses:
+        '101':
+          description: WebSocket с номером версии мира
+        '503':
+          description: Сервис временно недоступен
+      description: Поток LiveUpdate в JSON. При изменении revision перечитайте /state с If-None-Match.
+        После разрыва соединения используйте passive=true.
+  /ruins/{id}/restore:
+    post:
+      tags:
+      - Территории
+      operationId: restoreRuin
+      summary: Восстановить соседний город за 200 золота
+      x-stage: available
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Restore'
+      parameters:
+      - $ref: '#/components/parameters/CommandKey'
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+        description: Номер провинции
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '503':
+          $ref: '#/components/responses/E503'
+        '429':
+          $ref: '#/components/responses/E429'
+      description: Правитель или генерал. Нужен проход с собственной земли. Действует до расчёта expires.
+  /auth/telegram:
+    get:
+      tags:
+      - Вход
+      operationId: telegramLogin
+      summary: Начать вход через Telegram на сайте
+      security: []
+      parameters:
+      - in: query
+        name: join
+        schema:
+          type: string
+      responses:
+        '303':
+          description: Перенаправление на Telegram или в игру
+        '404':
+          description: Вход через сайт отключён
+        '503':
+          description: Вход временно недоступен
+      x-stage: available
+  /auth/callback:
+    get:
+      tags:
+      - Вход
+      operationId: telegramCallback
+      summary: Завершить вход и выдать cookie сайта
+      security: []
+      parameters:
+      - in: query
+        name: code
+        schema:
+          type: string
+      - in: query
+        name: state
+        schema:
+          type: string
+      - in: query
+        name: error
+        schema:
+          type: string
+      responses:
+        '303':
+          description: Перенаправление на Telegram или в игру
+        '404':
+          description: Вход через сайт отключён
+        '503':
+          description: Вход временно недоступен
+      x-stage: available
+  /auth/logout:
+    post:
+      tags:
+      - Вход
+      operationId: telegramLogout
+      summary: Отозвать текущий сеанс сайта
+      security:
+      - TelegramWebsite: []
+      parameters: []
+      responses:
+        '404':
+          description: Вход через сайт отключён
+        '503':
+          description: Вход временно недоступен
+        '204':
+          description: Выход
+      x-stage: available
+components:
+  securitySchemes:
+    Profile:
+      type: apiKey
+      in: cookie
+      name: hegemony
+    TelegramAdmin:
+      type: apiKey
+      name: X-Telegram-Init-Data
+      in: header
+      description: Исходный initData Mini App. Сервер проверяет подпись Telegram, срок 15 минут и разрешённый
+        Telegram ID.
+    TelegramPlayer:
+      type: apiKey
+      name: X-Telegram-Init-Data
+      description: Данные запуска Mini App, срок 24 часа.
+      in: header
+    TelegramWebsite:
+      type: apiKey
+      name: __Host-hegemony
+      in: cookie
+      description: Сеанс сайта после проверки Telegram Login.
+  parameters:
+    CommandKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema:
+        type: string
+        pattern: ^[a-zA-Z0-9_-]{8,80}$
+      description: Уникален для игрока. Повтор с другим путём или телом даёт 409.
+  schemas:
+    Role:
+      type: string
+      enum:
+      - owner
+      - minister_economy
+      - general
+      - minister_foreign
+      - citizen
+    Building:
+      type: string
+      enum:
+      - bank
+      - farm
+      - factory
+      - house
+      - barracks
+      - air_defense
+      - port
+    Point:
+      type: object
+      additionalProperties: false
+      required:
+      - x
+      - y
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+    Report:
+      type: object
+      additionalProperties: false
+      required:
+      - tick
+      - goldDelta
+      - foodDelta
+      - industryDelta
+      - tax
+      - banks
+      - coop
+      - maintenance
+      - starving
+      - shortage
+      properties:
+        tick:
+          type: integer
+          minimum: 1
+        goldDelta:
+          type: integer
+        foodDelta:
+          type: integer
+        industryDelta:
+          type: integer
+        tax:
+          type: integer
+          minimum: 0
+        banks:
+          type: integer
+          minimum: 0
+        coop:
+          type: integer
+          minimum: 0
+        maintenance:
+          type: integer
+          minimum: 0
+        starving:
+          type: boolean
+        shortage:
+          type: boolean
+        trade:
+          type: integer
+        lostPeople:
+          type: integer
+          minimum: 0
+        buildingLost:
+          type: boolean
+    Country:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - color
+      - capitalId
+      - gold
+      - food
+      - industry
+      - happiness
+      - taxRate
+      - bordersOpen
+      - quarantine
+      - flag
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        color:
+          type: string
+        capitalId:
+          type: integer
+          minimum: 0
+        gold:
+          type: integer
+          minimum: 0
+        food:
+          type: integer
+          minimum: 0
+        industry:
+          type: integer
+          minimum: 0
+        happiness:
+          type: integer
+          minimum: 0
+          maximum: 10000
+        taxRate:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        bordersOpen:
+          type: boolean
+        quarantine:
+          type: integer
+          minimum: 0
+          maximum: 4
+        report:
+          $ref: '#/components/schemas/Report'
+        flag:
+          $ref: '#/components/schemas/Flag'
+        hungerDays:
+          type: integer
+          minimum: 0
+        idleDays:
+          type: integer
+          minimum: 0
+    Offer:
+      type: object
+      additionalProperties: false
+      required:
+      - building
+      - cost
+      properties:
+        building:
+          $ref: '#/components/schemas/Building'
+        cost:
+          type: integer
+          minimum: 0
+        blocked:
+          type: string
+          enum:
+          - limit
+          - full
+          - technology
+          - terrain
+          - funds
+    Province:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - terrain
+      - modifier
+      - center
+      - polygon
+      - canFound
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        terrain:
+          type: string
+          enum:
+          - plains
+          - hills
+          - coast
+        modifier:
+          type: string
+          enum:
+          - none
+          - chernozem
+          - ore_ridge
+          - trade_hub
+        center:
+          $ref: '#/components/schemas/Point'
+        polygon:
+          type: array
+          items:
+            $ref: '#/components/schemas/Point'
+        canFound:
+          type: boolean
+        ownerId:
+          type: integer
+          minimum: 1
+        ownerName:
+          type: string
+        ownerColor:
+          type: string
+        capital:
+          type: boolean
+        population:
+          type: integer
+          minimum: 0
+        soldiers:
+          type: integer
+          minimum: 0
+        buildings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Building'
+        offers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+        ownerFlag:
+          $ref: '#/components/schemas/Flag'
+        intel:
+          type: string
+        ready:
+          $ref: '#/components/schemas/Units'
+        tanks:
+          type: integer
+        cruisers:
+          type: integer
+        radiation:
+          type: integer
+        colony:
+          type: integer
+        visiting:
+          type: integer
+          minimum: 0
+          description: Число бойцов прибывших отрядов при точной видимости гарнизона.
+        port:
+          type: boolean
+          description: Действующий порт на побережье.
+        ruin:
+          $ref: '#/components/schemas/Ruin'
+    Border:
+      type: object
+      additionalProperties: false
+      required:
+      - a
+      - b
+      - river
+      - bridge
+      properties:
+        a:
+          type: integer
+          minimum: 1
+        b:
+          type: integer
+          minimum: 1
+        river:
+          type: boolean
+        bridge:
+          type: boolean
+    State:
+      type: object
+      additionalProperties: false
+      required:
+      - tick
+      - provinces
+      - borders
+      - paused
+      - clock
+      - final
+      - event
+      - eventUntil
+      - groups
+      - notices
+      - queue
+      properties:
+        tick:
+          type: integer
+          minimum: 0
+        provinces:
+          type: array
+          items:
+            $ref: '#/components/schemas/Province'
+        borders:
+          type: array
+          items:
+            $ref: '#/components/schemas/Border'
+        country:
+          $ref: '#/components/schemas/Country'
+        role:
+          $ref: '#/components/schemas/Role'
+        paused:
+          type: boolean
+          description: Ручная пауза администратора. Общий режим мира указан в clock.phase.
+        clock:
+          $ref: '#/components/schemas/WorldClock'
+        tech:
+          $ref: '#/components/schemas/Progress'
+        final:
+          type: boolean
+        event:
+          type: string
+        eventUntil:
+          type: integer
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/Guest'
+        notices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notice'
+        queue:
+          type: array
+          items:
+            $ref: '#/components/schemas/Queue'
+        botName:
+          type: string
+        founded:
+          type: boolean
+        webSession:
+          type: boolean
+    Found:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - color
+      - provinceId
+      - flag
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 64
+        color:
+          type: string
+          pattern: ^#[0-9a-fA-F]{6}$
+        provinceId:
+          type: integer
+          minimum: 1
+        flag:
+          $ref: '#/components/schemas/Flag'
+        ruinId:
+          type: integer
+          minimum: 1
+          description: Для восстановления столицы передайте formerId. Из стартовой казны спишется 200
+            золота.
+      example:
+        name: Северск
+        color: '#B55443'
+        provinceId: 1
+        flag: stripe
+    Build:
+      type: object
+      additionalProperties: false
+      required:
+      - building
+      properties:
+        building:
+          $ref: '#/components/schemas/Building'
+    Policy:
+      type: object
+      additionalProperties: false
+      required:
+      - taxRate
+      - bordersOpen
+      properties:
+        taxRate:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        bordersOpen:
+          type: boolean
+    Receipt:
+      type: object
+      additionalProperties: false
+      required:
+      - tick
+      properties:
+        tick:
+          type: integer
+          minimum: 0
+        id:
+          type: integer
+          minimum: 1
+    Error:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    Health:
+      type: object
+      additionalProperties: false
+      required:
+      - ok
+      properties:
+        ok:
+          type: boolean
+    Ranking:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - points
+      - rank
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        points:
+          type: integer
+          minimum: 0
+        rank:
+          type: integer
+          minimum: 1
+    Leaderboard:
+      type: object
+      additionalProperties: false
+      required:
+      - countries
+      - alliances
+      - final
+      properties:
+        countries:
+          type: array
+          items:
+            $ref: '#/components/schemas/CountryRanking'
+        alliances:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ranking'
+        final:
+          type: boolean
+    Invite:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      - usesLeft
+      - expiresAt
+      properties:
+        code:
+          type: string
+        usesLeft:
+          type: integer
+          minimum: 0
+        expiresAt:
+          type: string
+          format: date-time
+    Member:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - role
+      - active
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        active:
+          type: boolean
+    Council:
+      type: object
+      additionalProperties: false
+      required:
+      - members
+      - applications
+      - recruiting
+      - me
+      - messages
+      - invites
+      properties:
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/Member'
+        applications:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - id
+            - playerName
+            - expiresTick
+            properties:
+              id:
+                type: integer
+                minimum: 1
+              playerName:
+                type: string
+              expiresTick:
+                type: integer
+                minimum: 1
+        recruiting:
+          type: boolean
+        me:
+          type: integer
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        invites:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invite'
+    InviteRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - uses
+      properties:
+        uses:
+          type: integer
+          minimum: 1
+          maximum: 10
+    RevokeRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 32
+    JoinRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 32
+    RecruitingRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - open
+      properties:
+        open:
+          type: boolean
+    ApplyRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - countryId
+      properties:
+        countryId:
+          type: integer
+          minimum: 1
+    ReviewApplicationRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - accept
+      properties:
+        accept:
+          type: boolean
+    AssignRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - role
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+    MembershipRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - action
+      properties:
+        action:
+          type: string
+          enum:
+          - leave
+          - dissolve
+    CapitalRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - provinceId
+      properties:
+        provinceId:
+          type: integer
+          minimum: 1
+    FocusRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - branch
+      - level
+      properties:
+        branch:
+          type: string
+          enum:
+          - state
+          - economy
+          - military
+        level:
+          type: integer
+          minimum: 1
+          maximum: 4
+    DemolishRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - confirm
+      - building
+      properties:
+        confirm:
+          type: boolean
+        building:
+          $ref: '#/components/schemas/Building'
+    Units:
+      type: object
+      additionalProperties: false
+      required:
+      - soldiers
+      - tanks
+      - cruisers
+      properties:
+        soldiers:
+          type: integer
+          minimum: 0
+          maximum: 20
+        tanks:
+          type: integer
+          minimum: 0
+          maximum: 3
+        cruisers:
+          type: integer
+          minimum: 0
+          maximum: 2
+    BridgeRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - fromId
+      - toId
+      properties:
+        fromId:
+          type: integer
+          minimum: 1
+        toId:
+          type: integer
+          minimum: 1
+    ColonizeRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - fromId
+      - toId
+      properties:
+        fromId:
+          type: integer
+          minimum: 1
+        toId:
+          type: integer
+          minimum: 1
+    RecruitRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - unit
+      - amount
+      properties:
+        unit:
+          type: string
+          enum:
+          - soldier
+          - tank
+          - cruiser
+        amount:
+          type: integer
+          minimum: 1
+          maximum: 20
+    OrderRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - action
+      - fromId
+      - toId
+      - units
+      properties:
+        action:
+          type: string
+          enum:
+          - move
+          - assault
+          - naval
+        fromId:
+          type: integer
+          minimum: 1
+        toId:
+          type: integer
+          minimum: 1
+        units:
+          $ref: '#/components/schemas/Units'
+        groupId:
+          type: integer
+    StrikeRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - fromId
+      - toId
+      - kind
+      properties:
+        fromId:
+          type: integer
+          minimum: 1
+        toId:
+          type: integer
+          minimum: 1
+        kind:
+          type: string
+          enum:
+          - drone
+          - bomb
+          - strategic
+    RevoltRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - provinceId
+      properties:
+        provinceId:
+          type: integer
+          minimum: 1
+    Treaty:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - a
+      - b
+      - kind
+      - status
+      - ticks
+      - expiresTick
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        a:
+          type: integer
+          minimum: 1
+        b:
+          type: integer
+          minimum: 1
+        kind:
+          type: string
+          enum:
+          - nap
+          - trade_route
+          - war
+          - peace
+        status:
+          type: string
+          enum:
+          - pending
+          - active
+          - suspended
+          - ended
+        expiresTick:
+          type: integer
+          minimum: 0
+          description: 0 для бессрочного договора
+        ticks:
+          type: integer
+    Relations:
+      type: object
+      additionalProperties: false
+      required:
+      - pacts
+      - alliances
+      - invitations
+      properties:
+        pacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Treaty'
+        alliances:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - id
+            - name
+            - tag
+            - leaderId
+            - members
+            - fund
+            properties:
+              id:
+                type: integer
+                minimum: 1
+              name:
+                type: string
+              tag:
+                type: string
+              leaderId:
+                type: integer
+                minimum: 1
+              members:
+                type: array
+                items:
+                  type: integer
+                  minimum: 1
+              fund:
+                type: integer
+        invitations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: integer
+              allianceId:
+                type: integer
+              target:
+                type: integer
+              expiresTick:
+                type: integer
+            required:
+            - id
+            - allianceId
+            - target
+            - expiresTick
+    AllianceRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - tag
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 64
+        tag:
+          type: string
+          minLength: 1
+          maxLength: 8
+    AllyRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - countryId
+      properties:
+        countryId:
+          type: integer
+          minimum: 1
+    ReviewAllyRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - accept
+      properties:
+        accept:
+          type: boolean
+    RemoveAllyRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - countryId
+      properties:
+        countryId:
+          type: integer
+          minimum: 1
+    DepositRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - gold
+      properties:
+        gold:
+          type: integer
+          minimum: 1
+    PactRequest:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required:
+        - countryId
+        - kind
+        - ticks
+        properties:
+          countryId:
+            type: integer
+            minimum: 1
+          kind:
+            type: string
+            enum:
+            - nap
+          ticks:
+            type: integer
+            enum:
+            - 8
+            - 16
+      - type: object
+        additionalProperties: false
+        required:
+        - countryId
+        - kind
+        properties:
+          countryId:
+            type: integer
+            minimum: 1
+          kind:
+            type: string
+            enum:
+            - war
+            - peace
+            - trade_route
+    ReviewPactRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - action
+      properties:
+        action:
+          type: string
+          enum:
+          - accept
+          - reject
+          - withdraw
+          - terminate
+    Asset:
+      type: object
+      additionalProperties: false
+      required:
+      - resource
+      - amount
+      properties:
+        resource:
+          type: string
+          enum:
+          - gold
+          - food
+          - industry
+        amount:
+          type: integer
+          minimum: 1
+    Order:
+      type: object
+      additionalProperties: false
+      required:
+      - side
+      - resource
+      - quantity
+      properties:
+        side:
+          type: string
+          enum:
+          - buy
+          - sell
+        resource:
+          type: string
+          enum:
+          - food
+          - industry
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 100
+    Contract:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required:
+        - countryId
+        - give
+        - receive
+        properties:
+          countryId:
+            type: integer
+            minimum: 1
+          give:
+            $ref: '#/components/schemas/Asset'
+          receive:
+            $ref: '#/components/schemas/Asset'
+      - type: object
+        additionalProperties: false
+        required:
+        - countryId
+        - provinceId
+        - units
+        - ticks
+        - gold
+        properties:
+          countryId:
+            type: integer
+            minimum: 1
+          provinceId:
+            type: integer
+            minimum: 1
+          units:
+            $ref: '#/components/schemas/Units'
+          ticks:
+            type: integer
+            minimum: 1
+            maximum: 8
+          gold:
+            type: integer
+            minimum: 1
+    OrderList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - id
+            - mine
+            - terms
+            - expiresTick
+            properties:
+              id:
+                type: integer
+                minimum: 1
+              mine:
+                type: boolean
+              terms:
+                $ref: '#/components/schemas/Order'
+              expiresTick:
+                type: integer
+                minimum: 1
+    SettleOrderRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - action
+      properties:
+        action:
+          type: string
+          enum:
+          - cancel
+    ContractList:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - id
+            - authorId
+            - terms
+            - expiresTick
+            properties:
+              id:
+                type: integer
+                minimum: 1
+              authorId:
+                type: integer
+                minimum: 1
+              terms:
+                $ref: '#/components/schemas/Contract'
+              expiresTick:
+                type: integer
+                minimum: 1
+    SettleContractRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - action
+      properties:
+        action:
+          type: string
+          enum:
+          - accept
+          - cancel
+          - reject
+    Flag:
+      type: string
+      enum:
+      - stripe
+      - cross
+      - diamond
+      - diagonal
+    Event:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - tick
+      - kind
+      - source
+      - target
+      - province
+      - gold
+      - food
+      - industry
+      - fee
+      - command
+      - createdAt
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        tick:
+          type: integer
+          minimum: 0
+        kind:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        province:
+          type: integer
+          minimum: 0
+        gold:
+          type: integer
+        food:
+          type: integer
+        industry:
+          type: integer
+        fee:
+          type: integer
+          minimum: 0
+        command:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    Signal:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - source
+      - target
+      - province
+      - count
+      - gold
+      - via
+      properties:
+        kind:
+          type: string
+        source:
+          type: string
+        target:
+          type: string
+        province:
+          type: integer
+          minimum: 0
+        count:
+          type: integer
+          minimum: 0
+        gold:
+          type: integer
+          minimum: 0
+        via:
+          type: string
+          description: Третья страна в кольце платежей. Для остальных сигналов строка пустая.
+    Audit:
+      type: object
+      additionalProperties: false
+      required:
+      - tick
+      - events
+      - signals
+      - available
+      - reserved
+      - burned
+      - discrepancy
+      - paused
+      - mode
+      - countries
+      - history
+      - backups
+      - clock
+      - night
+      - final
+      - more
+      - flows
+      properties:
+        tick:
+          type: integer
+          minimum: 0
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        signals:
+          type: array
+          items:
+            $ref: '#/components/schemas/Signal'
+        available:
+          type: integer
+          minimum: 0
+        reserved:
+          type: integer
+          minimum: 0
+        burned:
+          type: integer
+          minimum: 0
+        discrepancy:
+          type: integer
+        paused:
+          type: boolean
+          description: Ручная пауза администратора. Общий режим мира указан в clock.phase.
+        mode:
+          type: string
+          enum:
+          - local
+          - telegram
+        countries:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminCountry'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminHistory'
+        backups:
+          type: array
+          items:
+            $ref: '#/components/schemas/Backup'
+        clock:
+          $ref: '#/components/schemas/WorldClock'
+        night:
+          type: boolean
+          description: Ночью недоступны правки ресурсов, удаление страны и ручная смена дня, даже при
+            ручной паузе.
+        final:
+          type: boolean
+        flows:
+          type: array
+          items:
+            $ref: '#/components/schemas/Flow'
+        more:
+          type: boolean
+    AdminCountry:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        color:
+          type: string
+        gold:
+          type: integer
+          minimum: 0
+        food:
+          type: integer
+          minimum: 0
+        industry:
+          type: integer
+          minimum: 0
+        capitalId:
+          type: integer
+          minimum: 0
+        quarantine:
+          type: integer
+          minimum: 0
+        members:
+          type: integer
+          minimum: 0
+        turnover:
+          type: integer
+          minimum: 0
+      required:
+      - id
+      - name
+      - color
+      - gold
+      - food
+      - industry
+      - capitalId
+      - quarantine
+      - members
+      - turnover
+    AdminHistory:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        actor:
+          type: string
+        tick:
+          type: integer
+          minimum: 0
+        action:
+          type: string
+        country:
+          type: string
+        reason:
+          type: string
+        backup:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - actor
+      - tick
+      - action
+      - country
+      - reason
+      - backup
+      - createdAt
+    Backup:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        tick:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - name
+      - tick
+      - createdAt
+    AdminAction:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        properties:
+          action:
+            type: string
+            enum:
+            - pause
+            - resume
+            - advance
+            - backup
+          expectedTick:
+            type: integer
+            minimum: 0
+        required:
+        - action
+        - expectedTick
+      - type: object
+        additionalProperties: false
+        properties:
+          action:
+            type: string
+            enum:
+            - adjust
+          expectedTick:
+            type: integer
+            minimum: 0
+          countryId:
+            type: integer
+            minimum: 1
+          reason:
+            type: string
+            minLength: 3
+            maxLength: 200
+          gold:
+            type: integer
+            minimum: -100000000
+            maximum: 100000000
+          food:
+            type: integer
+            minimum: -100000000
+            maximum: 100000000
+          industry:
+            type: integer
+            minimum: -100000000
+            maximum: 100000000
+        required:
+        - action
+        - expectedTick
+        - countryId
+        - reason
+      - type: object
+        additionalProperties: false
+        properties:
+          action:
+            type: string
+            enum:
+            - delete
+          expectedTick:
+            type: integer
+            minimum: 0
+          countryId:
+            type: integer
+            minimum: 1
+          reason:
+            type: string
+            minLength: 3
+            maxLength: 200
+          confirm:
+            type: string
+        required:
+        - action
+        - expectedTick
+        - countryId
+        - reason
+        - confirm
+      - type: object
+        additionalProperties: false
+        properties:
+          action:
+            type: string
+            enum:
+            - finish
+          expectedTick:
+            type: integer
+          confirm:
+            type: string
+            enum:
+            - ЗАВЕРШИТЬ
+          reason:
+            type: string
+            minLength: 3
+            maxLength: 200
+        required:
+        - action
+        - expectedTick
+        - confirm
+        - reason
+    AdminResult:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        tick:
+          type: integer
+          minimum: 0
+        backup:
+          type: string
+      required:
+      - id
+      - tick
+    WorldClock:
+      type: object
+      additionalProperties: false
+      required:
+      - phase
+      - nextTickAt
+      properties:
+        phase:
+          type: string
+          enum:
+          - day
+          - night
+          - processing
+          - paused
+          description: Игрок может отправлять команды только в фазе day. С 00:00 до 09:00 МСК действует
+            ночная пауза. При расчёте дня сервер ждёт успешного создания копии.
+        nextTickAt:
+          type: string
+          format: date-time
+          description: Плановая граница расчёта. При ручной паузе не используется. Расчёты в 12, 15, 18,
+            21 и 00 часов по Москве.
+        opensAt:
+          type: string
+          format: date-time
+          description: В фазе night указывает момент открытия команд в 09:00 МСК.
+    Research:
+      type: object
+      additionalProperties: false
+      properties:
+        branch:
+          type: string
+          enum:
+          - state
+          - economy
+          - military
+        level:
+          type: integer
+        due:
+          type: integer
+      required:
+      - branch
+      - level
+      - due
+    Progress:
+      type: object
+      additionalProperties: false
+      properties:
+        economy:
+          type: integer
+        military:
+          type: integer
+        state:
+          type: integer
+        moves:
+          type: integer
+        underground:
+          type: boolean
+        resistance:
+          type: integer
+        sickUntil:
+          type: integer
+        research:
+          $ref: '#/components/schemas/Research'
+      required:
+      - economy
+      - military
+      - state
+      - moves
+      - underground
+      - resistance
+      - sickUntil
+    Notice:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        tick:
+          type: integer
+        body:
+          type: string
+      required:
+      - id
+      - tick
+      - body
+    Queue:
+      type: object
+      additionalProperties: false
+      properties:
+        province:
+          type: integer
+        unit:
+          type: string
+          enum:
+          - soldier
+          - tank
+          - cruiser
+        quantity:
+          type: integer
+        progress:
+          type: integer
+      required:
+      - province
+      - unit
+      - quantity
+      - progress
+    Guest:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        owner:
+          type: integer
+        controller:
+          type: integer
+        province:
+          type: integer
+        units:
+          type: array
+          items:
+            type: integer
+        movedAt:
+          type: integer
+        returnAt:
+          type: integer
+      required:
+      - id
+      - owner
+      - controller
+      - province
+      - units
+      - movedAt
+      - returnAt
+    CountryRanking:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      - points
+      - rank
+      - flag
+      - color
+      - recruiting
+      - underground
+      - lands
+      - people
+      - buildings
+      - levels
+      - capitalId
+      - allianceId
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        points:
+          type: integer
+          minimum: 0
+        rank:
+          type: integer
+          minimum: 1
+        flag:
+          $ref: '#/components/schemas/Flag'
+        color:
+          type: string
+        recruiting:
+          type: boolean
+        underground:
+          type: boolean
+        lands:
+          type: integer
+        people:
+          type: integer
+        buildings:
+          type: integer
+        levels:
+          type: integer
+        capitalId:
+          type: integer
+        allianceId:
+          type: integer
+    Message:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+        actor:
+          type: integer
+        tick:
+          type: integer
+        body:
+          type: string
+        poll:
+          type: boolean
+        'yes':
+          type: integer
+        'no':
+          type: integer
+        vote:
+          type: string
+      required:
+      - id
+      - actor
+      - tick
+      - body
+      - poll
+      - 'yes'
+      - 'no'
+      - vote
+    MessageRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 500
+        poll:
+          type: boolean
+      required:
+      - body
+      - poll
+    VoteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        'yes':
+          type: boolean
+      required:
+      - 'yes'
+    LiveUpdate:
+      type: object
+      required:
+      - revision
+      properties:
+        revision:
+          type: integer
+          minimum: 0
+    Flow:
+      type: object
+      additionalProperties: false
+      properties:
+        source:
+          type: string
+        target:
+          type: string
+        kind:
+          type: string
+        gold:
+          type: integer
+        count:
+          type: integer
+        fee:
+          type: integer
+      required:
+      - source
+      - target
+      - kind
+      - gold
+      - count
+      - fee
+    Ruin:
+      type: object
+      additionalProperties: false
+      properties:
+        formerId:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+        color:
+          type: string
+        flag:
+          $ref: '#/components/schemas/Flag'
+        cause:
+          type: string
+          enum:
+          - hunger
+          - abandoned
+        since:
+          type: integer
+          minimum: 1
+        expires:
+          type: integer
+          minimum: 1
+      required:
+      - formerId
+      - name
+      - color
+      - flag
+      - cause
+      - since
+      - expires
+    Restore:
+      type: object
+      additionalProperties: false
+      properties:
+        formerId:
+          type: integer
+          minimum: 1
+      required:
+      - formerId
+  responses:
+    E400:
+      description: Некорректное тело, путь или ключ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E401:
+      description: Нужна авторизация
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E403:
+      description: Нет прав
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E404:
+      description: Объект не найден
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E409:
+      description: Команда конфликтует с состоянием мира, ключом или балансом
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E503:
+      description: Хранилище недоступно, повторите запрос с тем же ключом
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    E429:
+      description: Лимит профиля составляет 30 команд за 10 секунд.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

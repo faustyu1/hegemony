@@ -1,0 +1,72 @@
+services:
+  db:
+    image: docker.io/library/postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hegemony
+      POSTGRES_USER: hegemony
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - game-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hegemony -d hegemony"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  cache:
+    image: docker.io/valkey/valkey:8-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+
+  app:
+    image: ghcr.io/faustyu1/hegemony:latest
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+    env_file:
+      - .env
+    environment:
+      VALKEY_ADDR: cache:6379
+      PLAYER_MODE: ${PLAYER_MODE:-telegram}
+      ADMIN_MODE: ${ADMIN_MODE:-disabled}
+      MINI_APP_URL: ${MINI_APP_URL:-https://hegemony.faustyu.xyz}
+    volumes:
+      - ./backups:/backups
+    ports:
+      - "127.0.0.1:18087:18087"
+      - "127.0.0.1:18088:18088"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --config /etc/cloudflared/config.yml --no-autoupdate run
+    volumes:
+      - ./cloudflared:/etc/cloudflared:ro
+    depends_on:
+      - app
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  game-data:

@@ -1,0 +1,55 @@
+services:
+  db:
+    image: docker.io/library/postgres:19-alpine
+    environment:
+      POSTGRES_DB: hegemony
+      POSTGRES_USER: hegemony
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${HEGEMONY_DB_PORT:-55441}:5432"
+    volumes:
+      - game-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hegemony -d hegemony"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  cache:
+    image: docker.io/valkey/valkey:8-alpine
+    command: ["valkey-server","--save","","--appendonly","no","--maxmemory","128mb","--maxmemory-policy","allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 12
+  app:
+    image: localhost/hegemony:dev
+    pull_policy: never
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      VALKEY_ADDR: cache:6379
+      PLAYER_MODE: ${PLAYER_MODE:-local}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CLIENT_SECRET: ${TELEGRAM_CLIENT_SECRET:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      MINI_APP_URL: ${MINI_APP_URL:-}
+      ADMIN_MODE: ${ADMIN_MODE:-disabled}
+      ADMIN_TELEGRAM_ID: ${ADMIN_TELEGRAM_ID:-0}
+      TELEGRAM_BOT_ID: ${TELEGRAM_BOT_ID:-0}
+    volumes:
+      - game-backups:/backups:U
+    ports:
+      - "127.0.0.1:18087:18087"
+      - "127.0.0.1:18088:18088"
+volumes:
+  game-data:
+  game-backups:

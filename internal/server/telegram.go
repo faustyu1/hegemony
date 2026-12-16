@@ -1,0 +1,253 @@
+package server
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/mymmrac/telego"
+	tu "github.com/mymmrac/telego/telegoutil"
+)
+
+// https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
+func verifiedUser(raw, token string, now time.Time) int64 {
+	if token == "" || len(raw) > 16384 {
+		return 0
+	}
+	fields, err := url.ParseQuery(raw)
+	if err != nil {
+		return 0
+	}
+	hash, err := hex.DecodeString(fields.Get("hash"))
+	if err != nil || len(hash) != sha256.Size {
+		return 0
+	}
+	lines := []string{}
+	for name, values := range fields {
+		if len(values) != 1 || strings.ContainsAny(name, "\r\n=") || strings.ContainsAny(values[0], "\r\n") {
+			return 0
+		}
+		if name != "hash" {
+			lines = append(lines, name+"="+values[0])
+		}
+	}
+	sort.Strings(lines)
+	key := hmac.New(sha256.New, []byte("WebAppData"))
+	key.Write([]byte(token))
+	mac := hmac.New(sha256.New, key.Sum(nil))
+	mac.Write([]byte(strings.Join(lines, "\n")))
+	if !hmac.Equal(mac.Sum(nil), hash) {
+		return 0
+	}
+	date, err := strconv.ParseInt(fields.Get("auth_date"), 10, 64)
+	if err != nil || date > now.Unix()+30 || date < now.Unix()-86400 {
+		return 0
+	}
+	var user struct{ ID int64 }
+	if json.Unmarshal([]byte(fields.Get("user")), &user) != nil || user.ID <= 0 {
+		return 0
+	}
+	return user.ID
+}
+
+func (s *Server) telegramProfile(ctx context.Context, raw string) (int64, error) {
+	tg := verifiedUser(raw, s.BotToken, s.now())
+	if tg == 0 {
+		return 0, problem{"profile", "Откройте игру заново из Telegram.", 401}
+	}
+	return s.linkedProfile(ctx, tg)
+}
+func (s *Server) linkedProfile(ctx context.Context, tg int64) (int64, error) {
+	var id int64
+	err := s.Pool.QueryRow(ctx, "SELECT actor FROM player_links WHERE telegram_id=$1", tg).Scan(&id)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return id, err
+	}
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", -tg); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, "SELECT actor FROM player_links WHERE telegram_id=$1", tg).Scan(&id)
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		var digest [32]byte
+		rand.Read(digest[:])
+		if err := tx.QueryRow(ctx, "INSERT INTO profiles(digest) VALUES($1) RETURNING id", digest[:]).Scan(&id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "INSERT INTO player_links VALUES($1,$2)", id, tg)
+		return err
+	})
+	return id, err
+}
+
+type messenger interface {
+	SendMessage(context.Context, *telego.SendMessageParams) (*telego.Message, error)
+	SendPhoto(context.Context, *telego.SendPhotoParams) (*telego.Message, error)
+}
+
+func (s *Server) topText(ctx context.Context, short bool) (string, error) {
+	raw, err := s.campaignRead(ctx, 0, "ranking")
+	if err != nil {
+		return "", err
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil {
+		return "", err
+	}
+	type ranked struct {
+		Name   string
+		Points int64
+	}
+	var board struct {
+		Countries, Alliances []ranked
+		Final                bool
+	}
+	if err = json.Unmarshal(encoded, &board); err != nil {
+		return "", err
+	}
+	title := "Страны"
+	if board.Final {
+		title = "Итоги сезона"
+	}
+	var b strings.Builder
+	write := func(title string, items []ranked) {
+		b.WriteString(title)
+		for i, c := range items[:min(5, len(items))] {
+			fmt.Fprintf(&b, "\n%d. %s · %d", i+1, c.Name, c.Points)
+		}
+	}
+	write(title, board.Countries)
+	if !short && len(board.Alliances) > 0 {
+		write("\n\nАльянсы", board.Alliances)
+	}
+	return b.String(), nil
+}
+func (s *Server) botCommand(ctx context.Context, bot messenger, base string, chat int64, text string) error {
+	words := strings.Fields(text)
+	if len(words) == 0 {
+		return nil
+	}
+	action, _, _ := strings.Cut(words[0], "@")
+	dest := telego.ChatID{ID: chat}
+	switch action {
+	case "/start":
+		entry, err := url.Parse(base)
+		if err != nil {
+			return err
+		}
+		if len(words) == 2 && strings.HasPrefix(words[1], "join_") && len(words[1]) == 37 && chat > 0 {
+			query := entry.Query()
+			query.Set("join", words[1][5:])
+			entry.RawQuery = query.Encode()
+		}
+		button := telego.InlineKeyboardButton{Text: "Открыть карту и управление"}
+		if chat > 0 {
+			button.WebApp = &telego.WebAppInfo{URL: entry.String()}
+		} else {
+			button.URL = "https://t.me/" + s.BotName + "?startapp"
+		}
+		_, err = bot.SendMessage(ctx, &telego.SendMessageParams{ChatID: dest, Text: "Гегемония · /map — карта мира, /top — рейтинг", ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{{button}}}})
+		return err
+	case "/top", "/map":
+		top, err := s.topText(ctx, action == "/map")
+		if err != nil {
+			return err
+		}
+		if action == "/top" {
+			_, err = bot.SendMessage(ctx, &telego.SendMessageParams{ChatID: dest, Text: top})
+			return err
+		}
+		data, err := s.publicMap(ctx, true)
+		if err != nil {
+			return err
+		}
+		_, err = bot.SendPhoto(ctx, &telego.SendPhotoParams{ChatID: dest, Photo: tu.FileFromBytes(data, "hegemony.png"), Caption: top})
+		return err
+	}
+	return nil
+}
+
+// Claiming with SKIP LOCKED permits several dispatchers. A crashed worker's
+// claim expires. The public channel only receives notices without a country.
+func (s *Server) deliver(ctx context.Context, bot messenger, publicChat int64) (bool, error) {
+	var id, chat int64
+	var body string
+	err := s.Pool.QueryRow(ctx, `WITH job AS (SELECT d.id,n.body,n.tick FROM dispatches d JOIN notices n ON n.id=d.notice
+ WHERE d.delivered_at IS NULL AND d.retry_at<=now() AND d.attempts<8 AND n.created_at>now()-interval '6 hours' AND ((d.chat<>0 AND (n.country_id IS NULL OR EXISTS (SELECT FROM player_links l JOIN members m ON m.tg_id=l.actor WHERE l.telegram_id=d.chat AND m.country_id=n.country_id))) OR (d.chat=0 AND $1::bigint<>0 AND n.country_id IS NULL))
+ ORDER BY d.id FOR UPDATE OF d SKIP LOCKED LIMIT 1)
+ UPDATE dispatches d SET attempts=attempts+1,retry_at=now()+interval '30 seconds'*power(2,d.attempts) FROM job WHERE job.id=d.id RETURNING d.id,coalesce(nullif(d.chat,0),$1),job.body`, publicChat).Scan(&id, &chat, &body)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if _, err = bot.SendMessage(ctx, &telego.SendMessageParams{ChatID: telego.ChatID{ID: chat}, Text: body}); err != nil {
+		return false, err
+	}
+	_, err = s.Pool.Exec(ctx, "UPDATE dispatches SET delivered_at=now() WHERE id=$1", id)
+	return true, err
+}
+
+func (s *Server) StartBot(ctx context.Context, base, publicChat string) error {
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
+		return errors.New("invalid mini app url")
+	}
+	var chat int64
+	if publicChat != "" {
+		chat, err = strconv.ParseInt(publicChat, 10, 64)
+		if err != nil || chat >= 0 {
+			return errors.New("expected a group id")
+		}
+	}
+	bot, err := telego.NewBot(s.BotToken, telego.WithDiscardLogger())
+	if err != nil {
+		return errors.New("invalid bot configuration")
+	}
+	me, err := bot.GetMe(ctx)
+	if err != nil || me.Username == "" || (s.Admin.BotID != 0 && me.ID != s.Admin.BotID) {
+		return errors.New("bot identity unavailable")
+	}
+	s.BotName = me.Username
+	go func() {
+		params := &telego.GetUpdatesParams{Timeout: 20, AllowedUpdates: []string{"message"}}
+		for ctx.Err() == nil {
+			updates, err := bot.GetUpdates(ctx, params)
+			if err != nil {
+				time.Sleep(3 * time.Second)
+				continue
+			}
+			for _, u := range updates {
+				params.Offset = u.UpdateID + 1
+				if u.Message != nil && (u.Message.Chat.ID > 0 || u.Message.Chat.ID == chat) {
+					_ = s.botCommand(ctx, bot, base, u.Message.Chat.ID, u.Message.Text)
+				}
+			}
+		}
+	}()
+	go func() {
+		for ctx.Err() == nil {
+			sent, _ := s.deliver(ctx, bot, chat)
+			if !sent {
+				time.Sleep(2 * time.Second)
+			} else {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+	}()
+	return nil
+}

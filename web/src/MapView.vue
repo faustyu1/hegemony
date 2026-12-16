@@ -1,0 +1,439 @@
+<script setup lang="ts">
+import { Earth, Eye, EyeOff, LocateFixed, Maximize, Minimize, Minus, Plus } from "@lucide/vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
+import type { Province, State } from "./api";
+import { atlas } from "./atlas";
+import { readCamera, saveCamera } from "./camera";
+
+const props = defineProps<{ state: State; current: Province; full: boolean }>();
+const emit = defineEmits<{ select: [id: number]; expand: [] }>();
+const el = ref<HTMLCanvasElement>();
+const initialCamera = readCamera(props.state);
+const symbols = ref(initialCamera?.symbols ?? true);
+let map = atlas(props.state);
+let flight = 0,
+  fit = 0.25;
+let overview = false;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+function fly(tx: number, ty: number, end: number, wide = false) {
+  cancelAnimationFrame(flight);
+  overview = wide;
+  const sx = x,
+    sy = y,
+    ss = scale,
+    start = performance.now();
+  function animate(t: number) {
+    const u = reduced.matches ? 1 : Math.min(1, (t - start) / 250);
+    const k = 1 - (1 - u) ** 3;
+    x = sx + (tx - sx) * k;
+    y = sy + (ty - sy) * k;
+    scale = ss + (end - ss) * k;
+    draw();
+    if (u < 1) flight = requestAnimationFrame(animate);
+    else persist();
+  }
+  flight = requestAnimationFrame(animate);
+}
+function showWorld() {
+  fly(map.left + map.width / 2, map.top + map.height / 2, fit, true);
+}
+
+let scale = 1,
+  base = 1,
+  x = 800,
+  y = 600,
+  w = 0,
+  h = 0,
+  frame = 0;
+let observer: ResizeObserver;
+let hover = 0;
+let saveTimer = 0;
+function persist() {
+  if (!w || !h) return;
+  saveCamera(props.state, { x, y, scale, overview, symbols: symbols.value, selected: props.current.id });
+}
+function changed() {
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(persist, 150);
+}
+function draw() {
+  const canvas = el.value;
+  const c = canvas?.getContext("2d");
+  if (!c || !canvas || !w || !h) return;
+  c.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
+  c.clearRect(0, 0, w, h);
+  c.save();
+  c.translate(w / 2, h / 2);
+  c.scale(scale, scale);
+  c.translate(-x, -y);
+  map.paint(c, x, y, scale, w, h, symbols.value);
+  for (const p of props.state.provinces) {
+    const cur = props.current.id === p.id;
+    const path = map.paths.get(p.id);
+    if (path && (p.colony || p.radiation)) {
+      c.save();
+      c.clip(path);
+      const ink = p.radiation
+        ? "#583457"
+        : (props.state.provinces.find((v) => v.ownerId === p.colony)?.ownerColor ?? "#ab7841");
+      c.fillStyle = ink;
+      c.globalAlpha = 0.22;
+      c.fill(path);
+      c.globalAlpha = 0.8;
+      c.strokeStyle = ink;
+      c.lineWidth = 2 / scale;
+      c.beginPath();
+      for (let j = -330; j <= 330; j += 10 / scale) {
+        c.moveTo(p.center.x + j - 150, p.center.y - 150);
+        c.lineTo(p.center.x + j + 150, p.center.y + 150);
+      }
+      c.stroke();
+      c.restore();
+    }
+    if (path && (cur || hover === p.id)) {
+      c.lineJoin = "round";
+      c.lineWidth = (cur ? 5 : 2) / scale;
+      c.strokeStyle = "#183f3b";
+      c.stroke(path);
+      c.fillStyle = p.ruin ? "#132c401a" : cur ? "#ffde8066" : "#fff7b833";
+      c.fill(path);
+      c.lineWidth = (cur ? 2.8 : 1) / scale;
+      c.strokeStyle = cur ? "#ffdc75" : "#fffae4";
+      c.stroke(path);
+    }
+  }
+  if (symbols.value && scale > 0.44)
+    for (const edge of props.state.borders) {
+      if (!edge.bridge) continue;
+      const middle = map.crossings.get(`${edge.a}/${edge.b}`);
+      if (!middle) continue;
+      const a = props.state.provinces[edge.a - 1].center,
+        b = props.state.provinces[edge.b - 1].center;
+      c.save();
+      c.translate(middle.x, middle.y);
+      c.rotate(Math.atan2(b.y - a.y, b.x - a.x));
+      c.scale(1 / scale, 1 / scale);
+      c.strokeStyle = "#513820";
+      c.lineWidth = 1.6;
+      c.fillStyle = "#eac489";
+      c.fillRect(-10, -4, 20, 8);
+      c.strokeRect(-10, -4, 20, 8);
+      for (let j = -6; j <= 6; j += 4) c.fillRect(j, -5, 1, 10);
+      c.restore();
+    }
+  c.restore();
+  for (const p of props.state.provinces) {
+    const selected = p.id === props.current.id;
+    if (!selected && !symbols.value) continue;
+    if (!selected && !p.capital && !p.ruin && scale < 1.6 && (!(p.ownerId || p.colony) || scale < 0.76))
+      continue;
+    if (Math.abs(p.center.x - x) * scale > w / 2 + 120 || Math.abs(p.center.y - y) * scale > h / 2 + 60)
+      continue;
+    const px = (p.center.x - x) * scale + w / 2,
+      py = (p.center.y - y) * scale + h / 2;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    if (!selected && scale < 0.45) {
+      c.fillStyle = p.ruin ? "#556163" : (p.ownerColor ?? "#ffe68c");
+      c.strokeStyle = "#fff6ce";
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(px, py, 4, 0, 7);
+      c.fill();
+      c.stroke();
+      continue;
+    }
+    if (p.ruin) {
+      c.save();
+      c.translate(px, py);
+      const size = selected ? 1.28 : Math.min(1, scale);
+      c.scale(size, size);
+      c.lineJoin = "round";
+      c.lineWidth = 1.6;
+      c.fillStyle = "#efe1bd";
+      c.strokeStyle = "#263b40";
+      const tower = new Path2D("M-12 10V-6h3v3h3v-4h3V2L1 5 4 2V-2H8V1H12V10Z");
+      c.fill(tower);
+      c.stroke(tower);
+      c.fillStyle = "#263b40";
+      c.fillRect(-8, -15, 1.6, 10);
+      c.fillRect(-9, 0, 2, 4);
+      c.fillRect(6, 5, 3, 5);
+      const banner = new Path2D("M-7 -15L7 -14 2 -11 6 -8 -7 -9Z");
+      c.fillStyle = p.ruin.color;
+      c.fill(banner);
+      c.stroke(banner);
+      c.restore();
+    } else if (selected || p.capital) {
+      c.fillStyle = "#153a40";
+      c.strokeStyle = "#ffda78";
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.arc(px, py, 11, 0, 7);
+      c.fill();
+      c.stroke();
+      c.fillStyle = "#ffda78";
+      c.font = "16px Georgia";
+      c.fillText(p.capital ? "♛" : "✦", px, py + 0.5);
+    }
+    c.font = `${selected ? "600 14px" : "500 11px"} "Literata Variable",serif`;
+    const label = p.ruin ? `Руины · ${p.ruin.name}` : (p.ownerName ?? p.name);
+    if (symbols.value && (p.soldiers !== undefined || p.intel) && scale >= 0.78) {
+      const badge =
+        p.intel ?? String((p.soldiers ?? 0) + (p.tanks ?? 0) + (p.cruisers ?? 0) + (p.visiting ?? 0));
+      const offset = selected || p.capital ? 22 : 0;
+      const len = Math.max(22, 10 + badge.length * 7);
+      c.save();
+      c.fillStyle = "#153a40";
+      c.beginPath();
+      c.roundRect(px - len / 2, py + offset - 8, len, 16, 5);
+      c.fill();
+      c.fillStyle = "#f8f6df";
+      c.font = '600 11px "Golos Text Variable"';
+      c.fillText(badge, px, py + offset);
+      c.restore();
+    }
+    if (symbols.value && p.port && scale >= 0.95) {
+      c.save();
+      c.translate(px - 24, py);
+      c.fillStyle = "#113c49";
+      c.strokeStyle = "#fff3cd";
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.arc(0, 0, 9, 0, 2 * Math.PI);
+      c.fill();
+      c.beginPath();
+      c.arc(0, -4, 1.6, 0, 2 * Math.PI);
+      c.moveTo(0, -2);
+      c.lineTo(0, 5);
+      c.moveTo(-3, -1);
+      c.lineTo(3, -1);
+      c.moveTo(-5, 1);
+      c.quadraticCurveTo(0, 9, 5, 1);
+      c.stroke();
+      c.restore();
+    }
+    if (symbols.value && p.buildings?.includes("air_defense") && scale >= 0.8) {
+      c.save();
+      c.fillStyle = "#163c41";
+      c.beginPath();
+      c.roundRect(px + 14, py - 8, 28, 16, 5);
+      c.fill();
+      c.fillStyle = "#f8f6df";
+      c.font = '600 10px "Golos Text Variable"';
+      c.fillText("ПВО", px + 28, py);
+      c.restore();
+    }
+    if (!selected && !p.capital && scale < 1.6) continue;
+    const width = Math.min(168, c.measureText(label).width + 18);
+    const ly = py + (selected && p.ruin ? -40 : selected || p.capital ? -30 : 34);
+    if (selected || p.capital) {
+      c.fillStyle = "#103440f5";
+      c.beginPath();
+      c.roundRect(px - width / 2, ly - 13, width, 27, 6);
+      c.fill();
+      c.fillStyle = "#fff9df";
+    } else {
+      c.strokeStyle = "#ecedd6";
+      c.lineWidth = 3;
+      c.strokeText(label, px, ly);
+      c.fillStyle = "#223c33";
+    }
+    c.fillText(label, px, ly, width - 12);
+  }
+}
+function redraw() {
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(draw);
+}
+function zoom(amount: number, px = w / 2, py = h / 2) {
+  cancelAnimationFrame(flight);
+  overview = false;
+  const next = Math.max(fit * 0.8, Math.min(3.2, scale * amount));
+  x += (px - w / 2) * (1 / scale - 1 / next);
+  y += (py - h / 2) * (1 / scale - 1 / next);
+  x = Math.max(map.left, Math.min(map.left + map.width, x));
+  y = Math.max(map.top, Math.min(map.top + map.height, y));
+  scale = next;
+  changed();
+  redraw();
+}
+function center() {
+  fly(props.current.center.x, props.current.center.y, base);
+}
+function resize() {
+  const a = el.value;
+  if (!a) return;
+  const initial = !w;
+  w = a.clientWidth;
+  h = a.clientHeight;
+  if (!w || !h) return;
+  const ratio = Math.min(window.devicePixelRatio, Math.sqrt(12000000 / (w * h)));
+  a.width = Math.round(w * ratio);
+  a.height = Math.round(h * ratio);
+  base = Math.max(0.68, Math.min(w / 1260, h / 900));
+  fit = Math.min(w / map.width, h / map.height) * 0.95;
+  if (initial) {
+    x = props.current.center.x;
+    y = props.current.center.y;
+    scale = base;
+    if (initialCamera) {
+      x = Math.max(map.left, Math.min(map.left + map.width, initialCamera.x));
+      y = Math.max(map.top, Math.min(map.top + map.height, initialCamera.y));
+      overview = initialCamera.overview;
+      scale = Math.max(fit * 0.8, Math.min(3.2, initialCamera.scale));
+    }
+  }
+  if (overview) scale = fit;
+  redraw();
+}
+const points = new Map<number, { x: number; y: number }>();
+let moved = 0;
+function down(e: PointerEvent) {
+  cancelAnimationFrame(flight);
+  el.value?.setPointerCapture(e.pointerId);
+  points.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+  moved = points.size > 1 ? 10 : 0;
+}
+function hit(px: number, py: number) {
+  const ctx = el.value?.getContext("2d");
+  if (!ctx) return 0;
+  ctx.save();
+  ctx.resetTransform();
+  let id = 0;
+  const wx = x + (px - w / 2) / scale,
+    wy = y + (py - h / 2) / scale;
+  for (const [key, path] of map.paths) {
+    const p = props.state.provinces[key - 1];
+    if (Math.abs(wx - p.center.x) > 140 || Math.abs(wy - p.center.y) > 140) continue;
+    if (ctx.isPointInPath(path, wx, wy)) {
+      id = key;
+      break;
+    }
+  }
+  ctx.restore();
+  return id;
+}
+function move(e: PointerEvent) {
+  const p = points.get(e.pointerId);
+  const px = e.offsetX,
+    py = e.offsetY;
+  if (!p) {
+    const id = hit(px, py);
+    if (hover !== id) {
+      hover = id;
+      redraw();
+    }
+    return;
+  }
+  const dx = px - p.x,
+    dy = py - p.y;
+  moved += Math.hypot(dx, dy);
+  overview = false;
+  changed();
+  if (points.size === 1) {
+    x = Math.max(map.left, Math.min(map.left + map.width, x - dx / scale));
+    y = Math.max(map.top, Math.min(map.top + map.height, y - dy / scale));
+  } else {
+    const q = [...points.values()].find((z) => z !== p);
+    if (q)
+      zoom(
+        Math.hypot(px - q.x, py - q.y) / Math.max(1, Math.hypot(p.x - q.x, p.y - q.y)),
+        (px + q.x) / 2,
+        (py + q.y) / 2,
+      );
+  }
+  points.set(e.pointerId, { x: px, y: py });
+  redraw();
+}
+function up(e: PointerEvent) {
+  points.delete(e.pointerId);
+  if (moved > 5 || e.type === "pointercancel") return;
+  const id = hit(e.offsetX, e.offsetY);
+  if (id === props.current.id) center();
+  else if (id) emit("select", id);
+}
+watch(() => props.state, redraw);
+watch(symbols, () => {
+  persist();
+  redraw();
+});
+watch(
+  () => props.state.provinces.map((p) => p.ruin?.formerId ?? p.ownerColor ?? "-").join(","),
+  () => {
+    map = atlas(props.state);
+    redraw();
+  },
+);
+watch(
+  () => props.current.id,
+  () => {
+    fly(props.current.center.x, props.current.center.y, Math.max(scale, base));
+  },
+);
+onMounted(() => {
+  window.addEventListener("pagehide", persist);
+  observer = new ResizeObserver(resize);
+  if (el.value) observer.observe(el.value);
+  document.fonts.ready.then(redraw);
+});
+onUnmounted(() => {
+  cancelAnimationFrame(flight);
+  clearTimeout(saveTimer);
+  window.removeEventListener("pagehide", persist);
+  observer.disconnect();
+  cancelAnimationFrame(frame);
+});
+</script>
+<template>
+  <section class="sea">
+    <canvas
+      ref="el"
+      aria-label="Карта провинций"
+      @pointerdown="down"
+      @pointermove="move"
+      @pointerup="up"
+      @pointercancel="up"
+      @pointerleave="
+        hover = 0;
+        redraw();
+      "
+      @wheel.prevent="zoom(Math.exp(-$event.deltaY * 0.0015), $event.offsetX, $event.offsetY)"
+    />
+    <div class="layers">
+      <button type="button" aria-label="Весь мир" title="Весь мир" @click="showWorld">
+        <Earth /><span>Весь мир</span>
+      </button>
+      <button
+        type="button"
+        :aria-pressed="symbols"
+        aria-label="Обозначения"
+        title="Обозначения"
+        @click="symbols = !symbols"
+      >
+        <Eye v-if="symbols" /><EyeOff v-else />
+      </button>
+    </div>
+    <div class="tools">
+      <button type="button" aria-label="Приблизить" @click="fly(x, y, Math.min(3.2, scale * 1.35))">
+        <Plus />
+      </button><button
+        type="button"
+        aria-label="Отдалить"
+        @click="fly(x, y, Math.max(fit, scale / 1.35))"
+      >
+        <Minus />
+      </button><button type="button" aria-label="К выбранной провинции" @click="center">
+        <LocateFixed />
+      </button>
+    </div>
+    <button
+      type="button"
+      class="expand"
+      :aria-label="full ? 'Показать панель' : 'Только карта'"
+      @click="emit('expand')"
+    >
+      <Minimize v-if="full" /><Maximize v-else />
+    </button>
+  </section>
+</template>

@@ -1,0 +1,27 @@
+# Optional overlay for a separate installation. The local stack does not load it.
+services:
+  app:
+    environment:
+      PLAYER_MODE: telegram
+      ADMIN_MODE: disabled
+      MINI_APP_URL: https://${GAME_DOMAIN:?Set GAME_DOMAIN}
+      TELEGRAM_BOT_ID: ${TELEGRAM_BOT_ID:?Set TELEGRAM_BOT_ID}
+      TELEGRAM_CLIENT_SECRET: ${TELEGRAM_CLIENT_SECRET:?Set TELEGRAM_CLIENT_SECRET}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN}
+    networks: [default, edge]
+  proxy:
+    image: docker.io/library/caddy:2-alpine
+    depends_on: [app]
+    command: ["caddy","reverse-proxy","--from","https://${GAME_DOMAIN:?Set GAME_DOMAIN}","--to","http://app:18087"]
+    networks: [edge]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - tls-data:/data
+      - tls-config:/config
+networks:
+  edge:
+volumes:
+  tls-data:
+  tls-config:

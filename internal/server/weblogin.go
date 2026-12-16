@@ -1,0 +1,157 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/oauth2"
+)
+
+const (
+	issuer        = "https://oauth.telegram.org"
+	loginCookie   = "__Host-hgm-login"
+	sessionCookie = "__Host-hegemony"
+	sessionLife   = 30 * 24 * time.Hour
+	loginLife     = 10 * time.Minute
+)
+
+var validInvite = regexp.MustCompile("^(join_)?[a-f0-9]{32}$")
+
+type Website struct {
+	config   oauth2.Config
+	verifier *oidc.IDTokenVerifier
+	client   *http.Client
+}
+
+func (s *Server) ConfigureWebsite(base, secret string) error {
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" || s.Admin.BotID <= 0 || secret == "" || !s.TelegramPlayers {
+		return errors.New("website requires Telegram mode, HTTPS origin, bot ID and client secret")
+	}
+	id := strconv.FormatInt(s.Admin.BotID, 10)
+	client := &http.Client{Timeout: 8 * time.Second}
+	keys := oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), client), issuer+"/.well-known/jwks.json")
+	s.Web = &Website{config: oauth2.Config{
+		ClientID: id, ClientSecret: secret, RedirectURL: "https://" + u.Host + "/api/v1/auth/callback",
+		Scopes:   []string{"openid", "profile"},
+		Endpoint: oauth2.Endpoint{AuthURL: issuer + "/auth", TokenURL: issuer + "/token", AuthStyle: oauth2.AuthStyleInHeader},
+	}, client: client, verifier: oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: id, Now: s.now, SupportedSigningAlgs: []string{"RS256", "ES256"}})}
+	return nil
+}
+
+func browserCookie(w http.ResponseWriter, name, value string, life time.Duration) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: int(life / time.Second)})
+}
+func digest(value string) []byte { sum := sha256.Sum256([]byte(value)); return sum[:] }
+func (s *Server) websiteProfile(r *http.Request) (int64, error) {
+	if s.Web == nil {
+		return 0, problem{"mini_only", "Откройте игру из Telegram.", 401}
+	}
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		var id int64
+		err = s.Pool.QueryRow(r.Context(), "SELECT actor FROM web_sessions WHERE digest=$1 AND expires_at>$2", digest(c.Value), s.now()).Scan(&id)
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return id, err
+		}
+	}
+	return 0, problem{"login", "Войдите через Telegram.", 401}
+}
+
+func (s *Server) auth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if !s.TelegramPlayers || s.Web == nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctx := r.Context()
+	q := r.URL.Query()
+	now := s.now()
+	switch r.URL.Path {
+	case "/api/v1/auth/logout":
+		if c, err := r.Cookie(sessionCookie); err == nil {
+			if _, err := s.Pool.Exec(ctx, "DELETE FROM web_sessions WHERE digest=$1", digest(c.Value)); err != nil {
+				w.WriteHeader(503)
+				return
+			}
+		}
+		browserCookie(w, sessionCookie, "", -time.Second)
+		w.WriteHeader(http.StatusNoContent)
+	case "/api/v1/auth/telegram":
+		state, browser, verifier := rand.Text(), rand.Text(), oauth2.GenerateVerifier()
+		invite := q.Get("join")
+		if !validInvite.MatchString(invite) {
+			invite = ""
+		}
+		_, err := s.Pool.Exec(ctx, `WITH expired AS (DELETE FROM web_logins WHERE expires_at<=$5),
+   stale AS (DELETE FROM web_sessions WHERE expires_at<=$5)
+   INSERT INTO web_logins(digest,browser,verifier,invite,expires_at) VALUES($1,$2,$3,$4,$6)`, digest(state), digest(browser), verifier, invite, now, now.Add(loginLife))
+		if err != nil {
+			w.WriteHeader(503)
+			return
+		}
+		browserCookie(w, loginCookie, browser, loginLife)
+		http.Redirect(w, r, s.Web.config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), http.StatusSeeOther)
+	case "/api/v1/auth/callback":
+		browser, err := r.Cookie(loginCookie)
+		var verifier, invite string
+		if err != nil || q.Get("state") == "" || s.Pool.QueryRow(ctx, `DELETE FROM web_logins WHERE digest=$1 AND browser=$2 AND expires_at>$3 RETURNING verifier,invite`, digest(q.Get("state")), digest(browser.Value), now).Scan(&verifier, &invite) != nil {
+			http.Redirect(w, r, "/?login=failed", http.StatusSeeOther)
+			return
+		}
+		browserCookie(w, loginCookie, "", -time.Second)
+		dest := url.Values{}
+		if invite != "" {
+			dest.Set("join", invite)
+		}
+		value := s.openSession(ctx, q.Get("code"), verifier)
+		if value == "" {
+			dest.Set("login", "failed")
+		} else {
+			browserCookie(w, sessionCookie, value, sessionLife)
+		}
+		http.Redirect(w, r, (&url.URL{Path: "/", RawQuery: dest.Encode()}).String(), http.StatusSeeOther)
+	}
+}
+
+func (s *Server) openSession(ctx context.Context, code, verifier string) string {
+	if code == "" {
+		return ""
+	}
+	web := s.Web
+	token, err := web.config.Exchange(oidc.ClientContext(ctx, web.client), code, oauth2.VerifierOption(verifier), oauth2.SetAuthURLParam("client_id", web.config.ClientID))
+	if err != nil {
+		return ""
+	}
+	raw, _ := token.Extra("id_token").(string)
+	idToken, err := web.verifier.Verify(ctx, raw)
+	now := s.now()
+	if err != nil || idToken.Subject == "" || idToken.IssuedAt.Before(now.Add(-loginLife)) || idToken.IssuedAt.After(now.Add(30*time.Second)) {
+		return ""
+	}
+	var user struct {
+		ID int64 `json:"id"`
+	}
+	if idToken.Claims(&user) != nil || user.ID <= 0 {
+		return ""
+	}
+	actor, err := s.linkedProfile(ctx, user.ID)
+	if err != nil {
+		return ""
+	}
+	value := rand.Text() + rand.Text()
+	if _, err = s.Pool.Exec(ctx, "INSERT INTO web_sessions(digest,actor,expires_at) VALUES($1,$2,$3)", digest(value), actor, now.Add(sessionLife)); err != nil {
+		return ""
+	}
+	return value
+}
