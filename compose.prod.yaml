@@ -1,19 +1,4 @@
 services:
-  db:
-    image: docker.io/library/postgres:19-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: hegemony
-      POSTGRES_USER: hegemony
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    volumes:
-      - game-data:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hegemony -d hegemony"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
   cache:
     image: docker.io/valkey/valkey:8-alpine
     restart: unless-stopped
@@ -32,13 +17,15 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
     depends_on:
-      db:
-        condition: service_healthy
       cache:
         condition: service_started
+    networks:
+      - default
+      - postgres_net
     env_file:
       - .env
     environment:
+      DATABASE_URL: postgres://hegemony:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres_cluster:5432/hegemony?sslmode=disable
       VALKEY_ADDR: cache:6379
       PLAYER_MODE: ${PLAYER_MODE:-telegram}
       ADMIN_MODE: ${ADMIN_MODE:-disabled}
@@ -68,5 +55,6 @@ services:
         max-size: "10m"
         max-file: "3"
 
-volumes:
-  game-data:
+networks:
+  postgres_net:
+    external: true

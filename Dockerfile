@@ -15,7 +15,7 @@ COPY internal/ ./internal/
 COPY migrations/ ./migrations/
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -o /server ./cmd/server
 
-FROM docker.io/library/postgres:19-alpine
+FROM docker.io/library/postgres:17-alpine
 WORKDIR /
 COPY --from=go /server /server
 COPY --from=web /src/web/dist /web/dist
