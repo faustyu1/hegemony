@@ -146,7 +146,7 @@ function adjustCountry() {
             </button>
             <button
               type="button"
-              class="btn primary"
+              class="btn btn-primary"
               :disabled="busy || state.paused || state.final"
               @click="advanceNow"
             >
@@ -300,16 +300,18 @@ function adjustCountry() {
   gap: 8px;
 }
 .btn {
-  height: 40px;
-  min-height: 40px;
+  margin: 0;
+  height: 44px;
+  min-height: 44px;
   padding: 0 14px;
   border-radius: 8px;
   font-size: 14px;
   font-weight: 600;
 }
-.btn.primary {
+.btn.btn-primary {
   background: var(--ink);
   color: var(--paper);
+  border: 1px solid var(--ink);
 }
 .btn.secondary {
   border: 1px solid var(--line);

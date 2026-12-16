@@ -22,6 +22,16 @@ import (
 func listen(addr string, api http.Handler, operator bool, publicHost string) {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", api)
+	mux.HandleFunc("GET /admin", func(w http.ResponseWriter, r *http.Request) {
+		index, err := os.ReadFile("web/dist/index.html")
+		if err != nil {
+			http.Error(w, "Build web/dist first", 503)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte(strings.Replace(string(index), "<html ", "<html data-operator ", 1)))
+	})
 	mux.Handle("/", http.FileServer(http.Dir("web/dist")))
 	if operator {
 		mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {

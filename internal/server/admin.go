@@ -39,72 +39,90 @@ type adminResult struct {
 
 var validDump = regexp.MustCompile(`^world-[0-9]+-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{12}\.dump$`)
 
+func (s *Server) adminActor(w http.ResponseWriter, r *http.Request) string {
+	if actor := s.Admin.actor(r.Header.Get("X-Telegram-Init-Data")); actor != "" {
+		return actor
+	}
+	if id, err := s.profile(w, r, false); err == nil && s.isGlobalAdmin(r.Context(), id) {
+		return fmt.Sprintf("telegram:%d", s.Admin.TelegramID)
+	}
+	return ""
+}
+
+func (s *Server) operatorRoute(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	actor := s.adminActor(w, r)
+	if actor == "" {
+		w.WriteHeader(403)
+		json.NewEncoder(w).Encode(problem{"forbidden", "Откройте панель через Telegram с правами администратора.", 403})
+		return
+	}
+	ctx := r.Context()
+	if code := r.URL.Query().Get("room"); code != "" {
+		if rm, err := s.loadRoom(ctx, code); err == nil && rm.Status != "lobby" {
+			ctx = withRoom(ctx, rm)
+		}
+	}
+	var result any
+	var err error
+	switch {
+	case r.Method == "POST":
+		raw, readErr := io.ReadAll(io.LimitReader(r.Body, 4097))
+		key := r.Header.Get("Idempotency-Key")
+		if readErr != nil || len(raw) > 4096 || !commandKey.MatchString(key) {
+			err = invalid
+			break
+		}
+		result, err = s.administer(ctx, actor, key, raw)
+	case r.PathValue("name") != "":
+		name := r.PathValue("name")
+		if !validDump.MatchString(name) || s.Admin.BackupDir == "" {
+			err = invalid
+			break
+		}
+		file, openErr := os.Open(filepath.Join(s.Admin.BackupDir, name))
+		if openErr != nil {
+			err = problem{"not_found", "Копия не найдена.", 404}
+			break
+		}
+		defer file.Close()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment; filename="+name)
+		http.ServeContent(w, r, name, time.Time{}, file)
+		return
+	default:
+		var before int64
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if value := r.URL.Query().Get("before"); value != "" {
+			before, err = strconv.ParseInt(value, 10, 64)
+			if err != nil || before < 1 {
+				err = invalid
+				break
+			}
+		}
+		if utf8.RuneCountInString(q) > 128 {
+			err = invalid
+			break
+		}
+		result, err = s.auditPage(ctx, before, q)
+	}
+	if err != nil {
+		p, ok := err.(problem)
+		if !ok {
+			log.Printf("operator: %v", err)
+			p = problem{"unavailable", "Не удалось завершить действие. Проверьте журнал.", 503}
+		}
+		w.WriteHeader(p.Status)
+		result = p
+	}
+	json.NewEncoder(w).Encode(result)
+}
+
 func (s *Server) Operator() http.Handler {
 	mux := http.NewServeMux()
 	for _, route := range []string{"GET /api/v1/audit", "POST /api/v1/admin/actions", "GET /api/v1/admin/backups/{name}"} {
-		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("Content-Type", "application/json")
-			actor := s.Admin.actor(r.Header.Get("X-Telegram-Init-Data"))
-			if actor == "" {
-				w.WriteHeader(403)
-				json.NewEncoder(w).Encode(problem{"forbidden", "Откройте панель через Telegram с правами администратора.", 403})
-				return
-			}
-			var result any
-			var err error
-			switch {
-			case r.Method == "POST":
-				raw, readErr := io.ReadAll(io.LimitReader(r.Body, 4097))
-				key := r.Header.Get("Idempotency-Key")
-				if readErr != nil || len(raw) > 4096 || !commandKey.MatchString(key) {
-					err = invalid
-					break
-				}
-				result, err = s.administer(r.Context(), actor, key, raw)
-			case r.PathValue("name") != "":
-				name := r.PathValue("name")
-				if !validDump.MatchString(name) || s.Admin.BackupDir == "" {
-					err = invalid
-					break
-				}
-				file, openErr := os.Open(filepath.Join(s.Admin.BackupDir, name))
-				if openErr != nil {
-					err = problem{"not_found", "Копия не найдена.", 404}
-					break
-				}
-				defer file.Close()
-				w.Header().Set("Content-Type", "application/octet-stream")
-				w.Header().Set("Content-Disposition", "attachment; filename="+name)
-				http.ServeContent(w, r, name, time.Time{}, file)
-				return
-			default:
-				var before int64
-				q := strings.TrimSpace(r.URL.Query().Get("q"))
-				if value := r.URL.Query().Get("before"); value != "" {
-					before, err = strconv.ParseInt(value, 10, 64)
-					if err != nil || before < 1 {
-						err = invalid
-						break
-					}
-				}
-				if utf8.RuneCountInString(q) > 128 {
-					err = invalid
-					break
-				}
-				result, err = s.auditPage(r.Context(), before, q)
-			}
-			if err != nil {
-				p, ok := err.(problem)
-				if !ok {
-					log.Printf("operator: %v", err)
-					p = problem{"unavailable", "Не удалось завершить действие. Проверьте журнал.", 503}
-				}
-				w.WriteHeader(p.Status)
-				result = p
-			}
-			json.NewEncoder(w).Encode(result)
-		})
+		mux.HandleFunc(route, s.operatorRoute)
 	}
 	return mux
 }

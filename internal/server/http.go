@@ -81,6 +81,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/map.png", s.mapHandler)
 	mux.HandleFunc("GET /api/v1/map", s.mapHandler)
 	mux.HandleFunc("GET /api/v1/live", s.live)
+	mux.HandleFunc("GET /api/v1/audit", s.operatorRoute)
+	mux.HandleFunc("POST /api/v1/admin/actions", s.operatorRoute)
+	mux.HandleFunc("GET /api/v1/admin/backups/{name}", s.operatorRoute)
 
 	// Lobby & room management routes.
 	mux.HandleFunc("GET /api/v1/me", s.jsonEndpoint(s.handleMe))

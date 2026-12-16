@@ -361,9 +361,12 @@ onMounted(async () => {
               <p>Игроков: {{ adminPlayers }} · Комнат: {{ adminRooms.length }}</p>
             </div>
           </div>
-          <button type="button" class="admin-close" aria-label="Закрыть" @click="adminOpen = false">
-            <X :size="18" />
-          </button>
+          <div class="admin-head-actions">
+            <a href="/admin" class="admin-classic-link">Аудит и бэкапы</a>
+            <button type="button" class="admin-close" aria-label="Закрыть" @click="adminOpen = false">
+              <X :size="18" />
+            </button>
+          </div>
         </div>
         <div class="admin-body">
           <p v-if="adminLoading" class="empty">Загрузка всех комнат…</p>
@@ -763,6 +766,23 @@ onMounted(async () => {
   margin: 4px 0 0;
   font-size: 13px;
   color: rgba(250, 248, 239, 0.78);
+}
+.admin-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.admin-classic-link {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--gold);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
 }
 .admin-close {
   width: 36px;
