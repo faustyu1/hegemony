@@ -25,6 +25,7 @@ const body = ref(""),
   code = ref(new URLSearchParams(location.search).get("join") ?? ""),
   copied = ref("");
 const feedEl = ref<HTMLElement>();
+const brokenAvatars = ref<Record<number, boolean>>({});
 const orderedMessages = computed(() => [...(team.value?.messages ?? [])].reverse());
 
 function scrollBottom(smooth = false) {
@@ -136,7 +137,14 @@ const choices = ["yes", "no"] as const;
             :title="`Профиль ${authorLabel(m)}`"
             @click="g.openProfile(m.actor)"
           >
-            {{ authorInitial(m) }}
+            <img
+              v-if="m.authorAvatar && !brokenAvatars[m.actor]"
+              :src="m.authorAvatar"
+              alt=""
+              class="msg-avatar-img"
+              @error="brokenAvatars[m.actor] = true"
+            >
+            <template v-else>{{ authorInitial(m) }}</template>
           </button>
           <div class="msg-bubble" :class="{ mine: m.actor === team.me, poll: m.poll }">
             <button
@@ -357,6 +365,7 @@ const choices = ["yes", "no"] as const;
   min-height: 26px;
   padding: 0;
   border-radius: 50%;
+  overflow: hidden;
   flex-shrink: 0;
   color: #faf8ef;
   font-size: 12px;
@@ -380,6 +389,12 @@ const choices = ["yes", "no"] as const;
   background: var(--ink);
   border-color: var(--ink);
   color: var(--paper);
+}
+.msg-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .msg-author {
   font-size: 11.5px;

@@ -466,6 +466,7 @@ func council(ctx context.Context, tx pgx.Tx, id, actor int64, role string, now t
 		"invites": `SELECT code,remaining AS "usesLeft",expires_at AS "expiresAt" FROM invites WHERE country_id=$1 AND remaining>0 AND expires_at>$2 ORDER BY expires_at DESC`,
 		"messages": `SELECT m.id, m.actor,
 			coalesce(NULLIF(CASE WHEN pr.telegram_username<>'' THEN '@'||pr.telegram_username ELSE '' END,''), NULLIF(pr.display_name,''), 'Игрок №'||m.actor) AS "authorName",
+			coalesce(pr.avatar_url,'') AS "authorAvatar",
 			m.body, m.poll, m.tick,
 			(SELECT count(*) FROM votes WHERE message_id=m.id AND yes) AS yes,
 			(SELECT count(*) FROM votes WHERE message_id=m.id AND NOT yes) AS no,

@@ -65,6 +65,7 @@ const bannedMsg = ref("");
 const wiki = ref(false);
 const hostPanel = ref(false);
 const profileActorId = ref(0);
+const avatarBroken = ref(false);
 function openProfile(actorId: number) {
   if (actorId > 0) profileActorId.value = actorId;
 }
@@ -575,7 +576,13 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
           aria-label="Мой профиль"
           @click="openProfile(me.actor)"
         >
-          {{ (me.displayName.replace(/^@/, "")[0] ?? "?").toUpperCase() }}
+          <img
+            v-if="me.avatarUrl && !avatarBroken"
+            :src="me.avatarUrl"
+            alt=""
+            @error="avatarBroken = true"
+          >
+          <template v-else>{{ (me.displayName.replace(/^@/, "")[0] ?? "?").toUpperCase() }}</template>
         </button>
       </div>
     </header>

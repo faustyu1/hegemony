@@ -202,6 +202,7 @@ type playerProfileDTO struct {
 	Actor       int64              `json:"actor"`
 	DisplayName string             `json:"displayName"`
 	Username    string             `json:"username"`
+	AvatarURL   string             `json:"avatarUrl,omitempty"`
 	HasAvatar   bool               `json:"hasAvatar"`
 	IsPremium   bool               `json:"isPremium"`
 	CreatedAt   time.Time          `json:"createdAt"`
@@ -223,9 +224,9 @@ func (s *Server) handlePlayerProfile(w http.ResponseWriter, r *http.Request) (an
 	var out playerProfileDTO
 	var rawDisp string
 	err = s.Pool.QueryRow(ctx, `SELECT id, coalesce(telegram_username,''), coalesce(display_name,''),
-		has_avatar, is_premium, created_at, banned
+		coalesce(avatar_url,''), has_avatar, is_premium, created_at, banned
 		FROM profiles WHERE id=$1`, target).
-		Scan(&out.Actor, &out.Username, &rawDisp, &out.HasAvatar, &out.IsPremium, &out.CreatedAt, &out.Banned)
+		Scan(&out.Actor, &out.Username, &rawDisp, &out.AvatarURL, &out.HasAvatar, &out.IsPremium, &out.CreatedAt, &out.Banned)
 	if err != nil {
 		return nil, problem{"not_found", "Игрок не найден.", 404}
 	}

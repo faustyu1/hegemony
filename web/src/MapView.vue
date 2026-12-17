@@ -1,7 +1,20 @@
 <script setup lang="ts">
-import { Earth, Eye, EyeOff, LocateFixed, Maximize, Minimize, Minus, Plus } from "@lucide/vue";
-import { onMounted, onUnmounted, ref, watch } from "vue";
-import type { Province, State } from "./api";
+import {
+  Coins,
+  Earth,
+  Eye,
+  EyeOff,
+  Flag,
+  Handshake,
+  LocateFixed,
+  Maximize,
+  Minimize,
+  Minus,
+  Plus,
+  Swords,
+} from "@lucide/vue";
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import { type Model, type Province, request, type State } from "./api";
 import { atlas } from "./atlas";
 import { readCamera, saveCamera } from "./camera";
 
@@ -10,6 +23,85 @@ const emit = defineEmits<{ select: [id: number]; expand: [] }>();
 const el = ref<HTMLCanvasElement>();
 const initialCamera = readCamera(props.state);
 const symbols = ref(initialCamera?.symbols ?? true);
+type Lens = "politics" | "resources" | "diplomacy" | "army";
+const lens = ref<Lens>("politics");
+const lenses: { id: Lens; label: string; icon: typeof Flag }[] = [
+  { id: "politics", label: "Политика", icon: Flag },
+  { id: "resources", label: "Ресурсы", icon: Coins },
+  { id: "diplomacy", label: "Дипломатия", icon: Handshake },
+  { id: "army", label: "Армия", icon: Swords },
+];
+const relations = shallowRef<Model["Relations"]>();
+async function loadRelations() {
+  try {
+    relations.value = await request<Model["Relations"]>("/diplomacy");
+    redraw();
+  } catch {}
+}
+const diploMaps = computed(() => {
+  const myId = props.state.country?.id ?? 0;
+  const rel = relations.value;
+  const allies = new Set<number>();
+  const wars = new Set<number>();
+  const friendly = new Set<number>();
+  if (myId && rel) {
+    for (const a of rel.alliances) {
+      if (a.members.includes(myId)) {
+        for (const m of a.members) if (m !== myId) allies.add(m);
+      }
+    }
+    for (const p of rel.pacts) {
+      if (p.status !== "active" && p.status !== "suspended") continue;
+      const other = p.a === myId ? p.b : p.b === myId ? p.a : 0;
+      if (!other) continue;
+      if (p.kind === "war") wars.add(other);
+      else if (p.kind === "nap" || p.kind === "trade_route") friendly.add(other);
+    }
+  }
+  return { myId, allies, wars, friendly };
+});
+function lensFill(p: Province): string | undefined {
+  if (lens.value === "politics") return undefined;
+  if (p.ruin) return "#8d9490";
+  if (lens.value === "resources") {
+    switch (p.modifier) {
+      case "grand_hub":
+        return "#f5c542";
+      case "trade_hub":
+        return "#d9922b";
+      case "chernozem":
+        return "#4fa363";
+      case "ore_ridge":
+        return "#a86443";
+      default:
+        return p.terrain === "hills" ? "#9aa39a" : p.terrain === "coast" ? "#cad2c5" : "#b9c2b5";
+    }
+  }
+  if (lens.value === "diplomacy") {
+    const { myId, allies, wars, friendly } = diploMaps.value;
+    if (!p.ownerId) return "#c3cbbd";
+    if (p.ownerId === myId) return "#2f8c6a";
+    if (allies.has(p.ownerId)) return "#3b78b5";
+    if (wars.has(p.ownerId)) return "#c94a3d";
+    if (friendly.has(p.ownerId)) return "#d4a234";
+    return "#98a4a6";
+  }
+  // Army heat map
+  if (!p.ownerId) return "#c3cbbd";
+  if (p.soldiers === undefined) {
+    if (p.intel === "0–2") return "#e4dfc0";
+    if (p.intel === "3–5") return "#e0bd72";
+    if (p.intel === "6–10") return "#d4844a";
+    if (p.intel === "11+") return "#b84339";
+    return "#7b8a8f";
+  }
+  const power = (p.soldiers ?? 0) + (p.tanks ?? 0) * 5 + (p.cruisers ?? 0) * 8 + (p.visiting ?? 0);
+  if (power <= 0) return "#dce0d5";
+  if (power <= 2) return "#e6dfba";
+  if (power <= 5) return "#e2bc6b";
+  if (power <= 10) return "#d68245";
+  return "#b53f35";
+}
 let map = atlas(props.state);
 let flight = 0,
   fit = 0.25;
@@ -56,17 +148,35 @@ function changed() {
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(persist, 150);
 }
+function viewCenterX() {
+  if (!props.full && w > 740) {
+    const dock = Math.min(405, Math.max(340, w * 0.27)) + 16;
+    return Math.max(120, (w - dock) / 2);
+  }
+  return w / 2;
+}
 function draw() {
   const canvas = el.value;
   const c = canvas?.getContext("2d");
   if (!c || !canvas || !w || !h) return;
+  const cx = viewCenterX();
   c.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
   c.clearRect(0, 0, w, h);
   c.save();
-  c.translate(w / 2, h / 2);
+  c.translate(cx, h / 2);
   c.scale(scale, scale);
   c.translate(-x, -y);
-  map.paint(c, x, y, scale, w, h, symbols.value);
+  const effectiveSymbols = symbols.value || lens.value === "resources";
+  map.paint(
+    c,
+    x + (w / 2 - cx) / scale,
+    y,
+    scale,
+    w,
+    h,
+    effectiveSymbols,
+    lens.value === "politics" ? undefined : lensFill,
+  );
   for (const p of props.state.provinces) {
     const cur = props.current.id === p.id;
     const path = map.paths.get(p.id);
@@ -246,11 +356,12 @@ function redraw() {
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(draw);
 }
-function zoom(amount: number, px = w / 2, py = h / 2) {
+function zoom(amount: number, px = viewCenterX(), py = h / 2) {
   cancelAnimationFrame(flight);
   overview = false;
+  const cx = viewCenterX();
   const next = Math.max(fit * 0.8, Math.min(3.2, scale * amount));
-  x += (px - w / 2) * (1 / scale - 1 / next);
+  x += (px - cx) * (1 / scale - 1 / next);
   y += (py - h / 2) * (1 / scale - 1 / next);
   x = Math.max(map.left, Math.min(map.left + map.width, x));
   y = Math.max(map.top, Math.min(map.top + map.height, y));
@@ -270,7 +381,7 @@ function resize() {
   if (!nextClientW || !nextClientH) return;
   w = nextClientW;
   h = nextClientH;
-  const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(12000000 / (w * h)));
+  const ratio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(12000000 / (w * h)));
   const nextW = Math.round(w * ratio);
   const nextH = Math.round(h * ratio);
   if (a.width !== nextW || a.height !== nextH) {
@@ -278,7 +389,9 @@ function resize() {
     a.height = nextH;
   }
   base = Math.max(0.68, Math.min(w / 1260, h / 900));
-  fit = Math.min(w / map.width, h / map.height) * 0.95;
+  const availW =
+    !props.full && w > 740 ? Math.max(240, w - Math.min(405, Math.max(340, w * 0.27)) - 32) : w;
+  fit = Math.min(availW / map.width, h / map.height) * 0.92;
   if (initial) {
     x = props.current.center.x;
     y = props.current.center.y;
@@ -307,7 +420,7 @@ function hit(px: number, py: number) {
   ctx.save();
   ctx.resetTransform();
   let id = 0;
-  const wx = x + (px - w / 2) / scale,
+  const wx = x + (px - viewCenterX()) / scale,
     wy = y + (py - h / 2) / scale;
   for (const [key, path] of map.paths) {
     const p = props.state.provinces[key - 1];
@@ -359,7 +472,24 @@ function up(e: PointerEvent) {
   if (id === props.current.id) center();
   else if (id) emit("select", id);
 }
-watch(() => props.state, redraw);
+watch(
+  () => props.state,
+  () => {
+    redraw();
+    if (lens.value === "diplomacy") loadRelations();
+  },
+);
+watch(lens, (v) => {
+  if (v === "diplomacy") loadRelations();
+  redraw();
+});
+watch(
+  () => props.full,
+  () => {
+    resize();
+    redraw();
+  },
+);
 watch(symbols, () => {
   persist();
   redraw();
@@ -419,6 +549,38 @@ onUnmounted(() => {
       >
         <Eye v-if="symbols" /><EyeOff v-else />
       </button>
+    </div>
+    <div class="lens-dock" role="group" aria-label="Слои карты">
+      <button
+        v-for="l in lenses"
+        :key="l.id"
+        type="button"
+        :class="{ active: lens === l.id }"
+        :aria-pressed="lens === l.id"
+        :title="l.label"
+        @click="lens = l.id"
+      >
+        <component :is="l.icon" :size="15" /><span>{{ l.label }}</span>
+      </button>
+    </div>
+    <div v-if="lens === 'resources'" class="lens-legend">
+      <span><i style="background: #f5c542;" />Великий узел</span>
+      <span><i style="background: #d9922b;" />Торговый</span>
+      <span><i style="background: #4fa363;" />Чернозём</span>
+      <span><i style="background: #a86443;" />Руда</span>
+    </div>
+    <div v-else-if="lens === 'diplomacy'" class="lens-legend">
+      <span><i style="background: #2f8c6a;" />Вы</span>
+      <span><i style="background: #3b78b5;" />Альянс</span>
+      <span><i style="background: #d4a234;" />Пакт</span>
+      <span><i style="background: #c94a3d;" />Война</span>
+    </div>
+    <div v-else-if="lens === 'army'" class="lens-legend">
+      <span><i style="background: #e6dfba;" />1–2</span>
+      <span><i style="background: #e2bc6b;" />3–5</span>
+      <span><i style="background: #d68245;" />6–10</span>
+      <span><i style="background: #b53f35;" />11+</span>
+      <span><i style="background: #7b8a8f;" />?</span>
     </div>
     <div class="tools">
       <button type="button" aria-label="Приблизить" @click="fly(x, y, Math.min(3.2, scale * 1.35))">

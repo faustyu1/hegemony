@@ -57,6 +57,7 @@ export type PlayerProfile = {
   actor: number;
   displayName: string;
   username: string;
+  avatarUrl?: string;
   hasAvatar: boolean;
   isPremium: boolean;
   createdAt: string;
@@ -76,6 +77,7 @@ export type PlayerProfile = {
 
 export type CouncilMessage = Model["Council"]["messages"][number] & {
   authorName?: string;
+  authorAvatar?: string;
 };
 
 export type Council = Omit<Model["Council"], "messages"> & {
@@ -187,6 +189,7 @@ export interface RoomDetail extends RoomSummary {
 export interface MeProfile {
   actor: number;
   displayName: string;
+  avatarUrl?: string;
   webSession: boolean;
   botName?: string;
   isAdmin?: boolean;

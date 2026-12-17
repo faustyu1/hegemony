@@ -248,9 +248,9 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var displayName, username string
+	var displayName, username, avatarURL string
 	notifyDM := true
-	_ = s.Pool.QueryRow(r.Context(), "SELECT coalesce(display_name,''), coalesce(telegram_username,''), notify_dm FROM profiles WHERE id=$1", actor).Scan(&displayName, &username, &notifyDM)
+	_ = s.Pool.QueryRow(r.Context(), "SELECT coalesce(display_name,''), coalesce(telegram_username,''), coalesce(avatar_url,''), notify_dm FROM profiles WHERE id=$1", actor).Scan(&displayName, &username, &avatarURL, &notifyDM)
 	if username != "" {
 		displayName = "@" + username
 	}
@@ -259,6 +259,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) (any, error) {
 	return map[string]any{
 		"actor":       actor,
 		"displayName": actorLabel(actor, displayName),
+		"avatarUrl":   avatarURL,
 		"webSession":  s.TelegramPlayers && r.Header.Get("X-Telegram-Init-Data") == "",
 		"botName":     s.BotName,
 		"isAdmin":     s.isGlobalAdmin(r.Context(), actor),

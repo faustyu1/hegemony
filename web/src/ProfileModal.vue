@@ -25,6 +25,7 @@ const loading = ref(true);
 const error = ref("");
 const copied = ref(false);
 const notifyBusy = ref(false);
+const imgBroken = ref(false);
 
 const initial = computed(() => {
   const name = (profile.value?.displayName || "?").replace(/^@/, "");
@@ -84,7 +85,14 @@ function onKey(e: KeyboardEvent) {
   if (e.key === "Escape") emit("close");
 }
 
-watch(() => props.actorId, load, { immediate: true });
+watch(
+  () => props.actorId,
+  () => {
+    imgBroken.value = false;
+    load();
+  },
+  { immediate: true },
+);
 onMounted(() => window.addEventListener("keydown", onKey));
 onUnmounted(() => window.removeEventListener("keydown", onKey));
 </script>
@@ -101,7 +109,14 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
       <div class="pm-head">
         <div class="pm-ident">
           <div class="pm-avatar" :class="{ premium: profile?.isPremium }">
-            <span>{{ initial }}</span>
+            <img
+              v-if="profile?.avatarUrl && !imgBroken"
+              :src="profile.avatarUrl"
+              alt=""
+              class="pm-avatar-img"
+              @error="imgBroken = true"
+            >
+            <span v-else>{{ initial }}</span>
             <Sparkles v-if="profile?.isPremium" :size="12" class="pm-star" />
           </div>
           <div class="pm-meta">
@@ -238,6 +253,13 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
 .pm-avatar.premium {
   border-color: var(--gold);
   box-shadow: 0 0 0 3px #f4c96828;
+}
+.pm-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
 }
 .pm-star {
   position: absolute;

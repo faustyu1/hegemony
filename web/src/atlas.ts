@@ -189,7 +189,16 @@ export function atlas(state: State) {
     regions.push({ p, path, radius });
   }
   const tones = ["#a5be8e", "#aec89c", "#bbca95", "#a9c49a", "#becd9b"];
-  function paint(c: Pen, x: number, y: number, scale: number, w: number, h: number, symbols: boolean) {
+  function paint(
+    c: Pen,
+    x: number,
+    y: number,
+    scale: number,
+    w: number,
+    h: number,
+    symbols: boolean,
+    fillOf?: (p: Province) => string | undefined,
+  ) {
     const detail = symbols ? Math.min(1, Math.max(0, (scale - 0.5) / 0.28)) : 0;
     c.lineJoin = "round";
     c.lineCap = "round";
@@ -210,16 +219,19 @@ export function atlas(state: State) {
         Math.abs(p.center.y - y) < h / (2 * scale) + radius + 5,
     );
     for (const { p, path } of visible) {
-      c.fillStyle = p.ruin
-        ? "#a4aaa2"
-        : (p.ownerColor ??
-          (p.modifier === "grand_hub"
-            ? "#e8d284"
-            : p.terrain === "hills"
-              ? "#bcba94"
-              : p.modifier === "chernozem"
-                ? "#daca83"
-                : tones[p.id % tones.length]));
+      const custom = fillOf?.(p);
+      c.fillStyle =
+        custom ??
+        (p.ruin
+          ? "#a4aaa2"
+          : (p.ownerColor ??
+            (p.modifier === "grand_hub"
+              ? "#e8d284"
+              : p.terrain === "hills"
+                ? "#bcba94"
+                : p.modifier === "chernozem"
+                  ? "#daca83"
+                  : tones[p.id % tones.length])));
       c.fill(path);
       c.strokeStyle = "#4b6854";
       c.lineWidth = Math.min(1.55, 2.1 / scale);

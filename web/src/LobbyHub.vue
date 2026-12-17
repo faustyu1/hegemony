@@ -76,6 +76,7 @@ const adminPlayersLoading = ref(false);
 const fileInput = ref<HTMLInputElement>();
 const importing = ref(false);
 const notifyBusy = ref(false);
+const avatarBroken = ref(false);
 
 async function toggleNotify() {
   if (notifyBusy.value) return;
@@ -281,47 +282,50 @@ onMounted(async () => {
         <span>Гегемония</span>
       </div>
       <div class="hub-right">
+        <div class="hub-dock">
+          <button
+            v-if="me.hasTelegram || me.botName"
+            type="button"
+            :disabled="notifyBusy"
+            :title="
+              (me.notifyDm ?? true) ? 'Уведомления в Telegram: вкл' : 'Уведомления в Telegram: выкл'
+            "
+            aria-label="Уведомления в Telegram"
+            @click="toggleNotify"
+          >
+            <Bell v-if="me.notifyDm ?? true" :size="16" /><BellOff v-else :size="16" />
+          </button>
+          <button
+            v-if="me.isAdmin"
+            type="button"
+            class="gold"
+            title="Глобальная админка"
+            aria-label="Глобальная админка"
+            @click="openAdmin"
+          >
+            <Shield :size="16" />
+          </button>
+          <button type="button" title="Вики по игре" aria-label="Вики по игре" @click="emit('wiki')">
+            <BookOpen :size="16" />
+          </button>
+        </div>
         <button
           type="button"
           class="player-pill profile-chip"
           title="Открыть свой профиль"
           @click="emit('openProfile', me.actor)"
         >
-          <span class="chip-avatar">{{
-            (me.displayName.replace(/^@/, "")[0] ?? "?").toUpperCase()
-          }}</span>
+          <span class="chip-avatar">
+            <img
+              v-if="me.avatarUrl && !avatarBroken"
+              :src="me.avatarUrl"
+              alt=""
+              class="chip-avatar-img"
+              @error="avatarBroken = true"
+            >
+            <template v-else>{{ (me.displayName.replace(/^@/, "")[0] ?? "?").toUpperCase() }}</template>
+          </span>
           <span class="chip-name">{{ me.displayName }}</span>
-        </button>
-        <button
-          v-if="me.hasTelegram || me.botName"
-          type="button"
-          class="ghost-btn"
-          :disabled="notifyBusy"
-          :title="(me.notifyDm ?? true) ? 'Уведомления в Telegram: вкл' : 'Уведомления в Telegram: выкл'"
-          aria-label="Уведомления в Telegram"
-          @click="toggleNotify"
-        >
-          <Bell v-if="me.notifyDm ?? true" :size="16" /><BellOff v-else :size="16" />
-          <span class="btn-label">{{ (me.notifyDm ?? true) ? "ЛС вкл" : "ЛС выкл" }}</span>
-        </button>
-        <button
-          v-if="me.isAdmin"
-          type="button"
-          class="ghost-btn admin-trigger"
-          title="Глобальная админка"
-          aria-label="Глобальная админка"
-          @click="openAdmin"
-        >
-          <Shield :size="16" /><span class="btn-label">Админка</span>
-        </button>
-        <button
-          type="button"
-          class="ghost-btn"
-          title="Вики по игре"
-          aria-label="Вики по игре"
-          @click="emit('wiki')"
-        >
-          <BookOpen :size="16" /><span class="btn-label">Вики</span>
         </button>
       </div>
     </div>
@@ -716,10 +720,42 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px clamp(16px, 4vw, 40px);
-  background: var(--ink);
+  height: 56px;
+  padding: 0 clamp(14px, 4vw, 36px);
+  background: linear-gradient(180deg, #133f50 0%, #0d2e3b 100%);
   color: var(--paper);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid #f4c96838;
+  box-shadow: 0 4px 18px #05161e40;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.hub-dock {
+  display: inline-flex;
+  align-items: center;
+  background: #08202a;
+  border: 1px solid #ffffff1c;
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+.hub-dock button {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  color: #d4e6e2;
+  transition:
+    background 0.14s,
+    color 0.14s;
+}
+.hub-dock button:hover {
+  background: #ffffff1a;
+  color: var(--paper);
+}
+.hub-dock button.gold {
+  color: var(--gold);
 }
 .brand {
   display: inline-flex;
@@ -1371,11 +1407,18 @@ onMounted(async () => {
   width: 26px;
   height: 26px;
   border-radius: 50%;
+  overflow: hidden;
   background: #1d5566;
   color: var(--gold);
   font: 700 12px var(--serif);
   display: grid;
   place-items: center;
+}
+.chip-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 @media (max-width: 720px) {
   .profile-chip {

@@ -95,14 +95,19 @@ func (s *Server) syncTelegramProfile(ctx context.Context, actor int64, u tgUserM
 	if len(lang) > 8 {
 		lang = lang[:8]
 	}
-	hasAvatar := strings.TrimSpace(u.PhotoURL) != ""
+	photoURL := strings.TrimSpace(u.PhotoURL)
+	if len(photoURL) > 512 || (photoURL != "" && !strings.HasPrefix(photoURL, "https://")) {
+		photoURL = ""
+	}
+	hasAvatar := photoURL != ""
 	_, _ = s.Pool.Exec(ctx, `UPDATE profiles
 		SET telegram_username = CASE WHEN $2<>'' THEN $2 ELSE telegram_username END,
 		    display_name = CASE WHEN $3<>'' THEN $3 ELSE display_name END,
 		    has_avatar = has_avatar OR $4,
+		    avatar_url = CASE WHEN $7<>'' THEN $7 ELSE avatar_url END,
 		    is_premium = is_premium OR $5,
 		    language_code = CASE WHEN $6<>'' THEN $6 ELSE language_code END
-		WHERE id=$1`, actor, username, display, hasAvatar, u.IsPremium, lang)
+		WHERE id=$1`, actor, username, display, hasAvatar, u.IsPremium, lang, photoURL)
 }
 
 func (s *Server) telegramProfile(ctx context.Context, raw string) (int64, error) {
