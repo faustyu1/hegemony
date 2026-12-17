@@ -16,6 +16,7 @@ export type Nomination = {
 
 export type RankedCountry = Model["Leaderboard"]["countries"][number] & {
   isBot?: boolean;
+  botStyle?: string;
   hubs?: number;
 };
 

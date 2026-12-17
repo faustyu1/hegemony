@@ -493,6 +493,13 @@ func ranking(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, row := range countries {
+		if isBot, _ := row["isBot"].(bool); isBot {
+			name, _ := row["name"].(string)
+			id, _ := row["id"].(int64)
+			row["botStyle"] = botStyleLabel(name, id)
+		}
+	}
 	alliances, err := getList(ctx, tx, `SELECT a.id,a.name,sum(s.points)::bigint AS points,row_number() OVER(ORDER BY sum(s.points) DESC,a.id) AS rank FROM alliances a JOIN scores s ON s.alliance_id=a.id GROUP BY a.id ORDER BY rank`)
 	if err != nil {
 		return nil, err

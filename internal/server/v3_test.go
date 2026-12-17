@@ -127,3 +127,63 @@ func TestV3ForecastReadyBotsAndTimelapse(t *testing.T) {
 		t.Fatalf("expected notify_dm=false, got %v err=%v", notify, err)
 	}
 }
+
+func TestV3AdvancedBots(t *testing.T) {
+	app, a, _ := setup(t)
+	ctx := t.Context()
+	tx, err := app.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := spawnBots(ctx, tx, app.Map, 4); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate 10 game days with 4 archetypes running.
+	for i := range 10 {
+		advanceDay(t, app, i)
+	}
+
+	var totalBuildings, totalTech, negCount int
+	if err := app.Pool.QueryRow(ctx, `SELECT
+		coalesce((SELECT sum(cardinality(p.buildings))::int FROM provinces p JOIN countries c ON c.id=p.country_id WHERE c.is_bot),0),
+		coalesce((SELECT sum(economy+military+state_level)::int FROM countries WHERE is_bot),0),
+		coalesce((SELECT count(*)::int FROM countries WHERE is_bot AND (gold<0 OR food<0 OR industry<0)),0)`).
+		Scan(&totalBuildings, &totalTech, &negCount); err != nil {
+		t.Fatal(err)
+	}
+	if negCount != 0 {
+		t.Fatalf("bots ended with negative resources: %d", negCount)
+	}
+	if totalBuildings < 8 {
+		t.Fatalf("expected bots to build >= 8 buildings across 10 ticks, got %d", totalBuildings)
+	}
+	if totalTech < 2 {
+		t.Fatalf("expected bots to complete >= 2 tech levels across 10 ticks, got %d", totalTech)
+	}
+
+	// Verify ranking returns botStyle for bot nations.
+	raw := a.must(t, "GET", "ranking", "", "", 200)
+	var board struct {
+		Countries []struct {
+			Name     string `json:"name"`
+			IsBot    bool   `json:"isBot"`
+			BotStyle string `json:"botStyle"`
+		} `json:"countries"`
+	}
+	if err := json.Unmarshal(raw, &board); err != nil {
+		t.Fatal(err)
+	}
+	seenStyles := map[string]bool{}
+	for _, c := range board.Countries {
+		if c.IsBot && c.BotStyle != "" {
+			seenStyles[c.BotStyle] = true
+		}
+	}
+	if len(seenStyles) < 4 {
+		t.Fatalf("expected 4 distinct botStyle labels, got %+v", seenStyles)
+	}
+}

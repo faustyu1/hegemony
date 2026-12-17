@@ -205,8 +205,10 @@ const menu = computed(() => [
           @click="emit('locate', c.capitalId)"
         >
           <b>{{ c.rank }}</b><i class="banner" :style="{ background: c.color }" /><span
-            >{{ c.name }}<em v-if="c.isBot" class="bot-tag">БОТ</em
-            ><small>{{
+            >{{ c.name
+            }}<em v-if="c.isBot" class="bot-tag" :title="c.botStyle">{{
+              c.botStyle ? `БОТ · ${c.botStyle}` : "БОТ"
+            }}</em><small>{{
               c.underground
                 ? "Подполье"
                 : `${c.lands} зем.${c.hubs ? ` (${c.hubs} уз.)` : ""} · ${c.people} жит. · ${c.levels} иссл.`
