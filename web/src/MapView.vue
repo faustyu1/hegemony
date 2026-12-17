@@ -550,7 +550,7 @@ onUnmounted(() => {
         <Eye v-if="symbols" /><EyeOff v-else />
       </button>
     </div>
-    <div class="lens-dock" role="group" aria-label="Слои карты">
+    <nav class="lens-dock" aria-label="Слои карты">
       <button
         v-for="l in lenses"
         :key="l.id"
@@ -562,7 +562,7 @@ onUnmounted(() => {
       >
         <component :is="l.icon" :size="15" /><span>{{ l.label }}</span>
       </button>
-    </div>
+    </nav>
     <div v-if="lens === 'resources'" class="lens-legend">
       <span><i style="background: #f5c542;" />Великий узел</span>
       <span><i style="background: #d9922b;" />Торговый</span>
