@@ -128,18 +128,26 @@ const choices = ["yes", "no"] as const;
           class="msg-row"
           :class="{ mine: m.actor === team.me }"
         >
-          <span
+          <button
             v-if="m.actor !== team.me"
+            type="button"
             class="msg-avatar"
             :style="{ background: authorColor(m.actor) }"
-            >{{
-              authorInitial(m)
-            }}</span
+            :title="`Профиль ${authorLabel(m)}`"
+            @click="g.openProfile(m.actor)"
           >
+            {{ authorInitial(m) }}
+          </button>
           <div class="msg-bubble" :class="{ mine: m.actor === team.me, poll: m.poll }">
-            <div v-if="m.actor !== team.me" class="msg-author" :style="{ color: authorColor(m.actor) }">
+            <button
+              v-if="m.actor !== team.me"
+              type="button"
+              class="msg-author"
+              :style="{ color: authorColor(m.actor) }"
+              @click="g.openProfile(m.actor)"
+            >
               {{ authorLabel(m) }}
-            </div>
+            </button>
             <div v-if="m.poll" class="msg-poll-tag">Опрос · 8 дн.</div>
             <div class="msg-text">{{ m.body }}</div>
             <div v-if="m.poll" class="msg-poll-opts">
@@ -203,8 +211,8 @@ const choices = ["yes", "no"] as const;
     <div v-for="m in team.members" :key="m.id" class="entry">
       <div class="row">
         <span
-          >{{ m.name
-          }}<small
+          ><button type="button" class="link-name" @click="g.openProfile(m.id)">{{ m.name }}</button
+          ><small
             >{{ roles[m.role] }} · {{ m.active ? benefits[m.role] : "Бонус приостановлен" }}</small
           ></span
         >
@@ -346,6 +354,8 @@ const choices = ["yes", "no"] as const;
 .msg-avatar {
   width: 26px;
   height: 26px;
+  min-height: 26px;
+  padding: 0;
   border-radius: 50%;
   flex-shrink: 0;
   color: #faf8ef;
@@ -375,6 +385,19 @@ const choices = ["yes", "no"] as const;
   font-size: 11.5px;
   font-weight: 700;
   margin-bottom: 2px;
+  padding: 0;
+  min-height: auto;
+  display: block;
+}
+.msg-author:hover,
+.link-name:hover {
+  text-decoration: underline;
+}
+.link-name {
+  padding: 0;
+  min-height: auto;
+  font-weight: 600;
+  color: inherit;
 }
 .msg-poll-tag {
   font-size: 10.5px;

@@ -186,3 +186,136 @@ func (s *Server) handleAdminBanPlayer(w http.ResponseWriter, r *http.Request) (a
 	}
 	return map[string]any{"ok": true, "actor": target, "banned": in.Banned}, nil
 }
+
+type playerProfileStats struct {
+	RoomsPlayed      int   `json:"roomsPlayed"`
+	RoomsActive      int   `json:"roomsActive"`
+	RoomsFinished    int   `json:"roomsFinished"`
+	Wins             int   `json:"wins"`
+	CountriesFounded int   `json:"countriesFounded"`
+	BestPoints       int64 `json:"bestPoints"`
+	TotalCaptures    int   `json:"totalCaptures"`
+	TotalTrades      int   `json:"totalTrades"`
+}
+
+type playerProfileDTO struct {
+	Actor       int64              `json:"actor"`
+	DisplayName string             `json:"displayName"`
+	Username    string             `json:"username"`
+	HasAvatar   bool               `json:"hasAvatar"`
+	IsPremium   bool               `json:"isPremium"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	IsMe        bool               `json:"isMe"`
+	Banned      bool               `json:"banned,omitempty"`
+	Stats       playerProfileStats `json:"stats"`
+}
+
+func (s *Server) handlePlayerProfile(w http.ResponseWriter, r *http.Request) (any, error) {
+	viewer, err := s.profile(w, r, false)
+	if err != nil {
+		return nil, err
+	}
+	target, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || target <= 0 {
+		return nil, invalid
+	}
+	ctx := r.Context()
+	var out playerProfileDTO
+	var rawDisp string
+	err = s.Pool.QueryRow(ctx, `SELECT id, coalesce(telegram_username,''), coalesce(display_name,''),
+		has_avatar, is_premium, created_at, banned
+		FROM profiles WHERE id=$1`, target).
+		Scan(&out.Actor, &out.Username, &rawDisp, &out.HasAvatar, &out.IsPremium, &out.CreatedAt, &out.Banned)
+	if err != nil {
+		return nil, problem{"not_found", "Игрок не найден.", 404}
+	}
+	if out.Username != "" {
+		out.DisplayName = "@" + out.Username
+	} else {
+		out.DisplayName = actorLabel(out.Actor, rawDisp)
+	}
+	out.IsMe = viewer == target
+
+	// Collect stats across all room schemas the player participated in (or current schema in tests).
+	var curSchema string
+	_ = s.Pool.QueryRow(ctx, "SELECT current_schema()").Scan(&curSchema)
+	var schemas []string
+	if curSchema == "public" {
+		rows, qerr := s.Pool.Query(ctx, `SELECT r.status, coalesce(r.schema_name,'')
+			FROM public.rooms r
+			JOIN public.room_members rm ON rm.room_id=r.id
+			WHERE rm.actor=$1`, target)
+		if qerr == nil {
+			for rows.Next() {
+				var st, sn string
+				if rows.Scan(&st, &sn) == nil {
+					out.Stats.RoomsPlayed++
+					if st == "running" {
+						out.Stats.RoomsActive++
+					} else if st == "finished" {
+						out.Stats.RoomsFinished++
+					}
+					if strings.HasPrefix(sn, "room_") && len(sn) <= 24 {
+						schemas = append(schemas, sn)
+					}
+				}
+			}
+			rows.Close()
+		}
+	} else {
+		schemas = []string{curSchema}
+	}
+
+	for _, sn := range schemas {
+		_ = pgx.BeginTxFunc(ctx, s.Pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			if sn != curSchema {
+				if _, err := tx.Exec(ctx, "SET LOCAL search_path TO "+pgx.Identifier{sn}.Sanitize()+", public"); err != nil {
+					return err
+				}
+			}
+			var founded int
+			_ = tx.QueryRow(ctx, "SELECT count(*)::int FROM audit_logs WHERE tg_id=$1 AND action='found'", target).Scan(&founded)
+			out.Stats.CountriesFounded += founded
+
+			var cid int64
+			if err := tx.QueryRow(ctx, "SELECT country_id FROM members WHERE tg_id=$1", target).Scan(&cid); err != nil || cid <= 0 {
+				return nil
+			}
+			var pts int64
+			if tx.QueryRow(ctx, "SELECT coalesce(points,0) FROM scores WHERE id=$1", cid).Scan(&pts) == nil && pts > out.Stats.BestPoints {
+				out.Stats.BestPoints = pts
+			}
+			var caps, trades int
+			_ = tx.QueryRow(ctx, "SELECT count(*)::int FROM events WHERE kind='capture' AND target=$1", cid).Scan(&caps)
+			_ = tx.QueryRow(ctx, "SELECT count(*)::int FROM events WHERE kind IN ('trade','world_trade','barter','lease') AND (source=$1 OR target=$1)", cid).Scan(&trades)
+			out.Stats.TotalCaptures += caps
+			out.Stats.TotalTrades += trades
+
+			var finalRaw []byte
+			if tx.QueryRow(ctx, "SELECT final_ranking FROM world").Scan(&finalRaw) == nil && len(finalRaw) > 0 {
+				var fr struct {
+					Countries []struct {
+						ID     int64 `json:"id"`
+						Rank   int   `json:"rank"`
+						Points int64 `json:"points"`
+					} `json:"countries"`
+				}
+				if json.Unmarshal(finalRaw, &fr) == nil {
+					for _, c := range fr.Countries {
+						if c.ID == cid {
+							if c.Points > out.Stats.BestPoints {
+								out.Stats.BestPoints = c.Points
+							}
+							if c.Rank == 1 {
+								out.Stats.Wins++
+							}
+							break
+						}
+					}
+				}
+			}
+			return nil
+		})
+	}
+	return out, nil
+}

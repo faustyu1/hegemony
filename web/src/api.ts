@@ -53,6 +53,27 @@ export type AdminPlayer = {
   createdAt: string;
 };
 
+export type PlayerProfile = {
+  actor: number;
+  displayName: string;
+  username: string;
+  hasAvatar: boolean;
+  isPremium: boolean;
+  createdAt: string;
+  isMe: boolean;
+  banned?: boolean;
+  stats: {
+    roomsPlayed: number;
+    roomsActive: number;
+    roomsFinished: number;
+    wins: number;
+    countriesFounded: number;
+    bestPoints: number;
+    totalCaptures: number;
+    totalTrades: number;
+  };
+};
+
 export type CouncilMessage = Model["Council"]["messages"][number] & {
   authorName?: string;
 };
@@ -218,6 +239,7 @@ function scopedPath(path: string): string {
   if (
     path.startsWith("/rooms") ||
     path.startsWith("/admin/") ||
+    path.startsWith("/players/") ||
     path.startsWith("/maps/") ||
     path.startsWith("/me") ||
     path.startsWith("/auth/")
@@ -332,6 +354,14 @@ export async function updateNotifications(notifyDm: boolean): Promise<{ notifyDm
 
 export async function fetchTimelapse(): Promise<TimelapseData> {
   return request<TimelapseData>("/timelapse");
+}
+
+export async function fetchPlayerProfile(actorId: number): Promise<PlayerProfile> {
+  return request<PlayerProfile>(`/players/${actorId}/profile`);
+}
+
+export function profileUrl(actorId: number): string {
+  return `${location.origin}/?profile=${encodeURIComponent(String(actorId))}`;
 }
 
 export type ServerStats = {

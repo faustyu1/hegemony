@@ -112,6 +112,7 @@ func (s *Server) Handler() http.Handler {
 	// Lobby & room management routes.
 	mux.HandleFunc("GET /api/v1/me", s.jsonEndpoint(s.handleMe))
 	mux.HandleFunc("PUT /api/v1/me/notifications", s.jsonEndpoint(s.handleMeNotifications))
+	mux.HandleFunc("GET /api/v1/players/{id}/profile", s.jsonEndpoint(s.handlePlayerProfile))
 	mux.HandleFunc("GET /api/v1/admin/rooms", s.jsonEndpoint(s.handleAdminRooms))
 	mux.HandleFunc("GET /api/v1/admin/players", s.jsonEndpoint(s.handleAdminPlayers))
 	mux.HandleFunc("POST /api/v1/admin/players/{id}/ban", s.jsonEndpoint(s.handleAdminBanPlayer))

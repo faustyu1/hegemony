@@ -14,7 +14,6 @@ import {
   Globe,
   Link2,
   Lock,
-  LogOut,
   Plus,
   RefreshCw,
   Shield,
@@ -51,7 +50,7 @@ const emit = defineEmits<{
   openRoom: [room: { code: string; status: string }];
   create: [];
   wiki: [];
-  logout: [];
+  openProfile: [actorId: number];
   clearInvite: [];
   toggleNotify: [enabled: boolean];
 }>();
@@ -282,7 +281,17 @@ onMounted(async () => {
         <span>Гегемония</span>
       </div>
       <div class="hub-right">
-        <span class="player-pill">{{ me.displayName }}</span>
+        <button
+          type="button"
+          class="player-pill profile-chip"
+          title="Открыть свой профиль"
+          @click="emit('openProfile', me.actor)"
+        >
+          <span class="chip-avatar">{{
+            (me.displayName.replace(/^@/, "")[0] ?? "?").toUpperCase()
+          }}</span>
+          <span class="chip-name">{{ me.displayName }}</span>
+        </button>
         <button
           v-if="me.hasTelegram || me.botName"
           type="button"
@@ -313,16 +322,6 @@ onMounted(async () => {
           @click="emit('wiki')"
         >
           <BookOpen :size="16" /><span class="btn-label">Вики</span>
-        </button>
-        <button
-          v-if="me.webSession"
-          type="button"
-          class="ghost-btn"
-          title="Выйти из аккаунта"
-          aria-label="Выйти из аккаунта"
-          @click="emit('logout')"
-        >
-          <LogOut :size="16" /><span class="btn-label">Выйти</span>
         </button>
       </div>
     </div>
@@ -1349,5 +1348,43 @@ onMounted(async () => {
   background: #f5d6d1;
   color: #8f2419;
   margin-left: 6px;
+}
+.profile-chip {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 3px 12px 3px 4px;
+  border-radius: 999px;
+  background: #0b2631;
+  border: 1px solid #f4c96844;
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+}
+.profile-chip:hover {
+  border-color: var(--gold);
+  background: #103240;
+}
+.chip-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #1d5566;
+  color: var(--gold);
+  font: 700 12px var(--serif);
+  display: grid;
+  place-items: center;
+}
+@media (max-width: 720px) {
+  .profile-chip {
+    display: inline-flex !important;
+    padding: 3px;
+    min-height: 34px;
+  }
+  .chip-name {
+    display: none;
+  }
 }
 </style>

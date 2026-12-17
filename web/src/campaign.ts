@@ -24,6 +24,7 @@ export type Session = {
   locked: boolean;
   send: <P extends keyof Commands>(path: P, data: Commands[P], question?: string) => Promise<boolean>;
   locate: (id: number) => void;
+  openProfile: (actorId: number) => void;
   name: (id: number) => string;
 };
 export const sessionKey: InjectionKey<Session> = Symbol("world");

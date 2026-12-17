@@ -38,7 +38,12 @@ const props = defineProps<{
   initial: string;
   unreadChat?: boolean;
 }>();
-const emit = defineEmits<{ refresh: []; locate: [id: number]; chatSeen: [] }>();
+const emit = defineEmits<{
+  refresh: [];
+  locate: [id: number];
+  openProfile: [actorId: number];
+  chatSeen: [];
+}>();
 const section = ref(props.initial);
 const timelapseOpen = ref(false);
 const board = shallowRef<Leaderboard>({ countries: [], alliances: [], final: false });
@@ -134,6 +139,7 @@ provide(
     send,
     name,
     locate: (id: number) => emit("locate", id),
+    openProfile: (actorId: number) => emit("openProfile", actorId),
   }),
 );
 const menu = computed(() => [

@@ -36,6 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   back: [];
   started: [code: string];
+  openProfile: [actorId: number];
 }>();
 
 const room = ref<RoomDetail>();
@@ -239,10 +240,15 @@ onUnmounted(() => {
           </div>
           <ul class="member-list">
             <li v-for="m in room.members" :key="m.actor">
-              <div class="member-name">
+              <button
+                type="button"
+                class="member-name"
+                style="padding: 0; min-height: 28px; text-align: left;"
+                @click="emit('openProfile', m.actor)"
+              >
                 <Crown v-if="m.role === 'host'" :size="15" class="host-icon" />
                 <span>{{ m.name }}</span>
-              </div>
+              </button>
               <button
                 v-if="room.isHost && m.role !== 'host'"
                 type="button"

@@ -241,3 +241,52 @@ func TestV3BansAntiBotAndUsernames(t *testing.T) {
 	a.must(t, "POST", "admin/players/2/ban", `{"banned":false}`, "", 200)
 	b.must(t, "GET", "state", "", "", 200)
 }
+
+func TestV3ProfileAndFinalReveal(t *testing.T) {
+	app, a, b := setup(t)
+	a.must(t, "POST", "countries", aFound, "found000", 200)
+	b.must(t, "POST", "countries", `{"name":"Дальняя","color":"#5533aa","flag":"cross","provinceId":80}`, "found000", 200)
+
+	// Before final, distant B province should have "?" intel from A's perspective.
+	st := a.read(t)
+	var bProvBefore *visible
+	for i := range st.Provinces {
+		if st.Provinces[i].ID == 80 {
+			bProvBefore = &st.Provinces[i]
+			break
+		}
+	}
+	if bProvBefore == nil || bProvBefore.Intel != "?" || bProvBefore.Soldiers != nil {
+		t.Fatalf("expected fog-of-war '?' before final, got %+v", bProvBefore)
+	}
+
+	// Mark season finished -> intel cleared and exact soldiers/population revealed!
+	if _, err := app.Pool.Exec(t.Context(), `UPDATE world SET paused=true, final_ranking='{"countries":[{"id":1,"rank":1,"points":500}],"alliances":[],"final":true}'::jsonb`); err != nil {
+		t.Fatal(err)
+	}
+	stFinal := a.read(t)
+	var bProvAfter *visible
+	for i := range stFinal.Provinces {
+		if stFinal.Provinces[i].ID == 80 {
+			bProvAfter = &stFinal.Provinces[i]
+			break
+		}
+	}
+	if bProvAfter == nil || bProvAfter.Intel != "" || bProvAfter.Soldiers == nil {
+		t.Fatalf("expected full reveal after final, got %+v", bProvAfter)
+	}
+
+	// Player profile endpoint works for both self and other viewer, returning stats.
+	pRaw := b.must(t, "GET", "players/1/profile", "", "", 200)
+	var prof struct {
+		Actor int64 `json:"actor"`
+		IsMe  bool  `json:"isMe"`
+		Stats struct {
+			CountriesFounded int `json:"countriesFounded"`
+			Wins             int `json:"wins"`
+		} `json:"stats"`
+	}
+	if err := json.Unmarshal(pRaw, &prof); err != nil || prof.Actor != 1 || prof.IsMe || prof.Stats.CountriesFounded != 1 || prof.Stats.Wins != 1 {
+		t.Fatalf("unexpected profile response: %s err=%v", string(pRaw), err)
+	}
+}

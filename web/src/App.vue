@@ -7,11 +7,11 @@ import {
   Castle,
   Check,
   Coins,
-  Copy,
   Crown,
   Factory,
   House,
   Landmark,
+  Link2,
   MapPin,
   RefreshCw,
   Shield,
@@ -44,6 +44,7 @@ import HostControlModal from "./HostControlModal.vue";
 import LobbyHub from "./LobbyHub.vue";
 import MapView from "./MapView.vue";
 import MarketView from "./MarketView.vue";
+import ProfileModal from "./ProfileModal.vue";
 import RoomCreator from "./RoomCreator.vue";
 import RoomLobby from "./RoomLobby.vue";
 import TelegramLogin from "./TelegramLogin.vue";
@@ -63,6 +64,10 @@ const auth = ref("");
 const bannedMsg = ref("");
 const wiki = ref(false);
 const hostPanel = ref(false);
+const profileActorId = ref(0);
+function openProfile(actorId: number) {
+  if (actorId > 0) profileActorId.value = actorId;
+}
 async function logout() {
   try {
     const response = await fetch("/api/v1/auth/logout", { method: "POST" });
@@ -366,6 +371,8 @@ onMounted(async () => {
   try {
     me.value = await fetchMe();
     view.value = "hub";
+    const qp = Number(new URLSearchParams(location.search).get("profile") || "0");
+    if (Number.isInteger(qp) && qp > 0) profileActorId.value = qp;
   } catch (e) {
     if (e instanceof BannedError) {
       bannedMsg.value = e.message;
@@ -450,6 +457,7 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
     :code="currentRoomCode"
     @back="goHub"
     @started="(code) => openRoom({ code, status: 'running' })"
+    @open-profile="openProfile"
   />
   <LobbyHub
     v-else-if="view === 'hub' && me"
@@ -458,7 +466,7 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
     @open-room="openRoom"
     @create="view = 'create'"
     @wiki="wiki = true"
-    @logout="logout"
+    @open-profile="openProfile"
     @toggle-notify="
       (v: boolean) => {
         if (me) me = { ...me, notifyDm: v };
@@ -470,70 +478,104 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
     "
   />
   <main v-else-if="view === 'game' && state && current" :class="{ full }">
-    <header v-show="!full">
-      <div class="header-left">
-        <button type="button" class="hub-back-btn" title="К списку комнат" @click="goHub">
-          <ArrowLeft :size="16" /><span>Лобби</span>
-        </button>
-        <strong v-if="!country"><Crown />Гегемония</strong>
-        <button
-          type="button"
-          v-else
-          class="title"
-          @click="
-            selected = country.capitalId || selected;
-            tab = 'Город';
-          "
-        >
-          <FlagMark :color="country.color" :pattern="country.flag" /><span>{{ country.name }}</span>
-        </button>
+    <header v-show="!full" class="hud-bar">
+      <div class="hud-left">
+        <div class="hud-crest">
+          <button type="button" class="hud-back" title="В лобби" aria-label="В лобби" @click="goHub">
+            <ArrowLeft :size="16" />
+          </button>
+          <span class="hud-sep" aria-hidden="true" />
+          <strong v-if="!country" class="hud-nation"><Crown :size="18" /><span>Гегемония</span></strong>
+          <button
+            v-else
+            type="button"
+            class="hud-nation"
+            :title="`К столице · ${country.name}`"
+            @click="
+              selected = country.capitalId || selected;
+              tab = 'Город';
+            "
+          >
+            <FlagMark :color="country.color" :pattern="country.flag" />
+            <span>{{ country.name }}</span>
+          </button>
+        </div>
       </div>
-      <div v-if="country" class="res">
-        <span title="Золото"><Coins />{{ amount(country.gold) }}</span
-        ><span title="Провизия"><Wheat />{{ amount(country.food) }}</span
-        ><span title="Промышленность"><Factory />{{ amount(country.industry) }}</span>
+
+      <div class="hud-center">
+        <div
+          v-if="country"
+          class="hud-res"
+          :class="{ warn: state.forecast?.starving || state.forecast?.shortage }"
+        >
+          <span title="Золото"><Coins :size="16" /><b>{{ amount(country.gold) }}</b></span>
+          <span title="Провизия" :class="{ danger: state.forecast?.starving }">
+            <Wheat :size="16" /><b>{{ amount(country.food) }}</b>
+          </span>
+          <span title="Промышленность" :class="{ danger: state.forecast?.shortage }">
+            <Factory :size="16" /><b>{{ amount(country.industry) }}</b>
+          </span>
+        </div>
+        <div v-else class="hud-spectator">
+          Наблюдатель<template v-if="state.roomName"> · {{ state.roomName }}</template>
+        </div>
       </div>
-      <div class="day">
-        <DayClock
-          v-if="state.clock && !state.final"
-          :clock="state.clock"
-          :tick="state.tick"
-          :epoch="epoch"
-          @boundary="refreshClock"
-        />
-        <span v-else>День {{ state.tick }}</span>
+
+      <div class="hud-right">
+        <div class="hud-clock">
+          <DayClock
+            v-if="state.clock && !state.final"
+            :clock="state.clock"
+            :tick="state.tick"
+            :epoch="epoch"
+            @boundary="refreshClock"
+          />
+          <span v-else class="hud-final-pill">Финал · Д. {{ state.tick }}</span>
+        </div>
+
+        <div class="hud-dock">
+          <button
+            v-if="state.isHost || state.isAdmin"
+            type="button"
+            class="gold"
+            title="Пульт хоста"
+            aria-label="Пульт хоста"
+            @click="hostPanel = true"
+          >
+            <Shield :size="16" />
+          </button>
+          <button
+            type="button"
+            :class="{ ok: copiedRoomLink }"
+            :title="copiedRoomLink ? 'Ссылка скопирована' : 'Скопировать ссылку на комнату'"
+            aria-label="Скопировать ссылку на комнату"
+            @click="copyCurrentRoomLink"
+          >
+            <Check v-if="copiedRoomLink" :size="16" /><Link2 v-else :size="16" />
+          </button>
+          <button type="button" title="Вики по игре" aria-label="Вики по игре" @click="wiki = true">
+            <BookOpen :size="16" />
+          </button>
+          <button
+            type="button"
+            :class="{ spin: loading }"
+            title="Обновить карту"
+            aria-label="Обновить карту"
+            @click="load()"
+          >
+            <RefreshCw :size="15" />
+          </button>
+        </div>
+
         <button
-          v-if="state.isHost || state.isAdmin"
+          v-if="me"
           type="button"
-          class="wiki-btn"
-          title="Управление комнатой"
-          aria-label="Управление комнатой"
-          @click="hostPanel = true"
+          class="hud-avatar"
+          :title="`Профиль · ${me.displayName}`"
+          aria-label="Мой профиль"
+          @click="openProfile(me.actor)"
         >
-          <Shield :size="16" /><span>Пульт</span>
-        </button>
-        <button
-          type="button"
-          class="wiki-btn"
-          title="Скопировать ссылку на комнату"
-          aria-label="Скопировать ссылку на комнату"
-          @click="copyCurrentRoomLink"
-        >
-          <Check v-if="copiedRoomLink" :size="16" /><Copy v-else :size="16" /><span>{{
-            copiedRoomLink ? "Скопировано" : "Ссылка"
-          }}</span>
-        </button>
-        <button
-          type="button"
-          class="wiki-btn"
-          title="Вики по игре"
-          aria-label="Вики по игре"
-          @click="wiki = true"
-        >
-          <BookOpen /><span>Вики</span>
-        </button>
-        <button type="button" title="Обновить карту" aria-label="Обновить карту" @click="load()">
-          <RefreshCw />
+          {{ (me.displayName.replace(/^@/, "")[0] ?? "?").toUpperCase() }}
         </button>
       </div>
     </header>
@@ -752,7 +794,7 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
                         : "Строить можно на своей территории."
                 }}
               </p>
-              <p v-if="current.ownerId && country">
+              <p v-if="current.ownerId && (country || state.final)">
                 Гарнизон ·
                 {{ current.intel ?? [current.soldiers, current.tanks, current.cruisers].join(" / ") }}
               </p>
@@ -783,9 +825,6 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
                 <Castle />В столицу
               </button>
             </template>
-            <button type="button" class="logout" v-if="state.webSession" @click="logout">
-              Выйти из аккаунта
-            </button>
           </template>
           <template v-else-if="country && tab === 'Казна'">
             <h1>Казна</h1>
@@ -904,6 +943,7 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
             :unread-chat="unreadChat"
             @refresh="load()"
             @locate="locate"
+            @open-profile="openProfile"
             @chat-seen="markChatSeen"
           />
         </div>
@@ -921,5 +961,17 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
     :state="state"
     @close="hostPanel = false"
     @updated="load()"
+  />
+  <ProfileModal
+    v-if="profileActorId > 0"
+    :actor-id="profileActorId"
+    :me="me"
+    @close="profileActorId = 0"
+    @logout="logout"
+    @toggle-notify="
+      (v: boolean) => {
+        if (me) me = { ...me, notifyDm: v };
+      }
+    "
   />
 </template>

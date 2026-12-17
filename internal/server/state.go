@@ -230,7 +230,7 @@ func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state,
 			p.Province = rmMap.Provinces[land.ID-1]
 			p.Port = p.Radiation == 0 && slices.Contains(land.Buildings, "port")
 			own := id != 0 && p.OwnerID == id
-			if own || ally || near && out.Tech != nil && (shared || out.Tech.State >= 3) {
+			if (out.Final && p.OwnerID != 0) || own || ally || near && out.Tech != nil && (shared || out.Tech.State >= 3) {
 				p.Visiting = visiting
 				p.Soldiers = &land.Soldiers
 				p.Tanks = &land.Tanks
@@ -263,6 +263,9 @@ func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state,
 					land.Modifier = p.Modifier
 					ownLands = append(ownLands, land)
 				}
+			} else if out.Final && p.OwnerID != 0 {
+				p.Population = &land.Population
+				p.Buildings = &land.Buildings
 			}
 			out.Provinces[land.ID-1] = p
 		}
