@@ -245,10 +245,9 @@ function draw() {
     if (!selected && !symbols.value) continue;
     if (!selected && !p.capital && !p.ruin && scale < 1.6 && (!(p.ownerId || p.colony) || scale < 0.76))
       continue;
-    if (Math.abs(p.center.x - x) * scale > w / 2 + 120 || Math.abs(p.center.y - y) * scale > h / 2 + 60)
-      continue;
-    const px = (p.center.x - x) * scale + w / 2,
+    const px = (p.center.x - x) * scale + cx,
       py = (p.center.y - y) * scale + h / 2;
+    if (px < -120 || px > w + 120 || py < -60 || py > h + 60) continue;
     c.textAlign = "center";
     c.textBaseline = "middle";
     if (!selected && scale < 0.45) {
