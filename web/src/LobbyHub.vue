@@ -2,6 +2,7 @@
 import {
   Activity,
   ArrowRight,
+  Ban,
   Bell,
   BellOff,
   BookOpen,
@@ -24,8 +25,11 @@ import {
 } from "@lucide/vue";
 import { computed, onMounted, ref } from "vue";
 import {
+  type AdminPlayer,
+  banAdminPlayer,
   deleteRoom,
   downloadRoomSave,
+  fetchAdminPlayers,
   fetchAdminRooms,
   fetchRoomPreview,
   fetchRooms,
@@ -65,7 +69,11 @@ const adminLoading = ref(false);
 const adminPlayers = ref(0);
 const adminStats = ref<ServerStats>();
 const adminStatsOpen = ref(false);
+const adminTab = ref<"rooms" | "players">("rooms");
 const adminRooms = ref<RoomSummary[]>([]);
+const adminPlayersList = ref<AdminPlayer[]>([]);
+const adminPlayerQuery = ref("");
+const adminPlayersLoading = ref(false);
 const fileInput = ref<HTMLInputElement>();
 const importing = ref(false);
 const notifyBusy = ref(false);
@@ -104,6 +112,35 @@ async function openAdmin() {
     error.value = e instanceof Error ? e.message : "Не удалось загрузить админку.";
   } finally {
     adminLoading.value = false;
+  }
+}
+
+async function loadAdminPlayers() {
+  adminPlayersLoading.value = true;
+  try {
+    const res = await fetchAdminPlayers(adminPlayerQuery.value);
+    adminPlayersList.value = res.items;
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось загрузить список игроков.";
+  } finally {
+    adminPlayersLoading.value = false;
+  }
+}
+
+async function toggleBan(p: AdminPlayer) {
+  let reason = "";
+  if (!p.banned) {
+    const input = prompt(`Причина бана для ${p.displayName} (необязательно):`, "");
+    if (input === null) return;
+    reason = input.trim();
+  } else if (!confirm(`Разбанить игрока ${p.displayName}?`)) {
+    return;
+  }
+  try {
+    await banAdminPlayer(p.actor, !p.banned, reason);
+    await loadAdminPlayers();
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось изменить статус бана.";
   }
 }
 
@@ -541,66 +578,129 @@ onMounted(async () => {
             </div>
           </div>
 
-          <p v-if="adminLoading" class="empty">Загрузка всех комнат…</p>
-          <p v-else-if="!adminRooms.length" class="empty">Комнат на сервере пока нет.</p>
-          <ul v-else class="admin-list">
-            <li v-for="r in adminRooms" :key="r.code">
-              <div class="admin-row-info">
-                <strong>{{ r.name }}</strong>
-                <div class="meta-row">
-                  <span class="status-badge" :class="r.status">
-                    {{
-                      r.status === "lobby"
-                        ? "Ожидание"
-                        : r.status === "running"
-                          ? `День ${r.tick}`
-                          : "Завершена"
-                    }}
-                  </span>
-                  <span>{{ r.visibility === "private" ? "Приватная" : "Публичная" }}</span>
-                  <span>Хост: {{ r.hostName }}</span>
-                  <span>{{ r.playersCount }}/{{ r.maxPlayers }}</span>
-                  <span>{{ r.mapConfig.provinces }} пров.</span>
+          <div class="admin-tabs">
+            <button type="button" :class="{ active: adminTab === 'rooms' }" @click="adminTab = 'rooms'">
+              Комнаты ({{ adminRooms.length }})
+            </button>
+            <button
+              type="button"
+              :class="{ active: adminTab === 'players' }"
+              @click="
+                adminTab = 'players';
+                loadAdminPlayers();
+              "
+            >
+              Игроки и баны ({{ adminPlayers }})
+            </button>
+          </div>
+
+          <template v-if="adminTab === 'players'">
+            <form class="admin-search" @submit.prevent="loadAdminPlayers">
+              <input
+                v-model="adminPlayerQuery"
+                type="text"
+                placeholder="Поиск по @username, имени или ID…"
+              >
+              <button type="submit" :disabled="adminPlayersLoading">Найти</button>
+            </form>
+            <p v-if="adminPlayersLoading" class="empty">Загрузка игроков…</p>
+            <p v-else-if="!adminPlayersList.length" class="empty">Игроки не найдены.</p>
+            <ul v-else class="admin-list">
+              <li v-for="p in adminPlayersList" :key="p.actor">
+                <div class="admin-row-info">
+                  <strong>
+                    {{ p.displayName }}
+                    <span v-if="p.banned" class="status-badge banned">БАН</span>
+                  </strong>
+                  <div class="meta-row">
+                    <span>ID #{{ p.actor }}</span>
+                    <span v-if="p.telegramId">TG {{ p.telegramId }}</span>
+                    <span v-if="p.hasAvatar">Аватар</span>
+                    <span v-if="p.isPremium">Premium</span>
+                    <span v-if="p.language">{{ p.language.toUpperCase() }}</span>
+                  </div>
+                  <div v-if="p.banned && p.banReason" class="meta-row" style="color: #9e2f24;">
+                    Причина: {{ p.banReason }}
+                  </div>
                 </div>
-              </div>
-              <div class="admin-row-actions">
-                <button
-                  type="button"
-                  class="admin-icon-link"
-                  title="Скачать сохранение (.hegemony.json)"
-                  aria-label="Скачать сохранение"
-                  @click="adminExport(r.code)"
-                >
-                  <Download :size="15" />
-                </button>
-                <a
-                  v-if="r.status !== 'lobby'"
-                  :href="`/admin?room=${encodeURIComponent(r.code)}`"
-                  class="admin-audit-link"
-                >
-                  Аудит
-                </a>
-                <button
-                  type="button"
-                  class="open-btn"
-                  @click="
-                    adminOpen = false;
-                    emit('openRoom', { code: r.code, status: r.status });
-                  "
-                >
-                  Войти
-                </button>
-                <button
-                  type="button"
-                  class="admin-del-btn"
-                  title="Удалить комнату"
-                  @click="adminDelete(r.code, r.name)"
-                >
-                  <Trash2 :size="16" />
-                </button>
-              </div>
-            </li>
-          </ul>
+                <div class="admin-row-actions">
+                  <button
+                    v-if="p.actor !== me.actor"
+                    type="button"
+                    :class="p.banned ? 'open-btn' : 'admin-del-btn'"
+                    style="padding: 0 10px; width: auto; font-size: 12px;"
+                    @click="toggleBan(p)"
+                  >
+                    <Ban v-if="!p.banned" :size="14" />
+                    {{ p.banned ? "Разбанить" : "Забанить" }}
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </template>
+
+          <template v-else>
+            <p v-if="adminLoading" class="empty">Загрузка всех комнат…</p>
+            <p v-else-if="!adminRooms.length" class="empty">Комнат на сервере пока нет.</p>
+            <ul v-else class="admin-list">
+              <li v-for="r in adminRooms" :key="r.code">
+                <div class="admin-row-info">
+                  <strong>{{ r.name }}</strong>
+                  <div class="meta-row">
+                    <span class="status-badge" :class="r.status">
+                      {{
+                        r.status === "lobby"
+                          ? "Ожидание"
+                          : r.status === "running"
+                            ? `День ${r.tick}`
+                            : "Завершена"
+                      }}
+                    </span>
+                    <span>{{ r.visibility === "private" ? "Приватная" : "Публичная" }}</span>
+                    <span>Хост: {{ r.hostName }}</span>
+                    <span>{{ r.playersCount }}/{{ r.maxPlayers }}</span>
+                    <span>{{ r.mapConfig.provinces }} пров.</span>
+                  </div>
+                </div>
+                <div class="admin-row-actions">
+                  <button
+                    type="button"
+                    class="admin-icon-link"
+                    title="Скачать сохранение (.hegemony.json)"
+                    aria-label="Скачать сохранение"
+                    @click="adminExport(r.code)"
+                  >
+                    <Download :size="15" />
+                  </button>
+                  <a
+                    v-if="r.status !== 'lobby'"
+                    :href="`/admin?room=${encodeURIComponent(r.code)}`"
+                    class="admin-audit-link"
+                  >
+                    Аудит
+                  </a>
+                  <button
+                    type="button"
+                    class="open-btn"
+                    @click="
+                      adminOpen = false;
+                      emit('openRoom', { code: r.code, status: r.status });
+                    "
+                  >
+                    Войти
+                  </button>
+                  <button
+                    type="button"
+                    class="admin-del-btn"
+                    title="Удалить комнату"
+                    @click="adminDelete(r.code, r.name)"
+                  >
+                    <Trash2 :size="16" />
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </template>
         </div>
       </div>
     </div>
@@ -1201,5 +1301,53 @@ onMounted(async () => {
     width: 100%;
     justify-content: flex-end;
   }
+}
+.admin-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.admin-tabs button {
+  flex: 1;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: #163c4110;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-tabs button.active {
+  background: var(--ink);
+  color: var(--paper);
+}
+.admin-search {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.admin-search input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #fffdf6;
+  font-size: 14px;
+}
+.admin-search button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+}
+.status-badge.banned {
+  background: #f5d6d1;
+  color: #8f2419;
+  margin-left: 6px;
 }
 </style>

@@ -1571,6 +1571,8 @@ button:not(:disabled, :where(.grip)):active {
 .ledger.forecast {
   background: #eef6f4;
   border-left: 3px solid #2b6f75;
+  padding: 6px 14px;
+  border-radius: 0 8px 8px 0;
 }
 .ledger.forecast b.neg {
   color: #a63429;
@@ -1587,4 +1589,51 @@ button:not(:disabled, :where(.grip)):active {
   background: #163c411a;
   color: #163c41;
   vertical-align: middle;
+}
+
+.play-tabs button {
+  position: relative;
+}
+.unread-dot {
+  position: absolute;
+  top: 7px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d93829;
+  box-shadow: 0 0 0 2px var(--paper);
+  pointer-events: none;
+}
+.unread-dot.inline {
+  position: static;
+  display: inline-block;
+  margin-left: 6px;
+  vertical-align: middle;
+  box-shadow: none;
+}
+.banned-screen {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  background: #103443;
+  color: #faf8ef;
+}
+.banned-screen svg {
+  color: #e26d5c;
+}
+.banned-screen h1 {
+  margin: 0;
+  font: 600 26px var(--serif);
+}
+.banned-screen p {
+  margin: 0;
+  max-width: 420px;
+  line-height: 1.5;
+  color: #dcebe5;
 }

@@ -19,23 +19,32 @@ import (
 	"github.com/mymmrac/telego"
 )
 
-// https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
-func verifiedUser(raw, token string, now time.Time) int64 {
+type tgUserMeta struct {
+	ID           int64  `json:"id"`
+	FirstName    string `json:"first_name"`
+	LastName     string `json:"last_name"`
+	Username     string `json:"username"`
+	PhotoURL     string `json:"photo_url"`
+	IsPremium    bool   `json:"is_premium"`
+	LanguageCode string `json:"language_code"`
+}
+
+func verifiedUserMeta(raw, token string, now time.Time) tgUserMeta {
 	if token == "" || len(raw) > 16384 {
-		return 0
+		return tgUserMeta{}
 	}
 	fields, err := url.ParseQuery(raw)
 	if err != nil {
-		return 0
+		return tgUserMeta{}
 	}
 	hash, err := hex.DecodeString(fields.Get("hash"))
 	if err != nil || len(hash) != sha256.Size {
-		return 0
+		return tgUserMeta{}
 	}
 	lines := []string{}
 	for name, values := range fields {
 		if len(values) != 1 || strings.ContainsAny(name, "\r\n=") || strings.ContainsAny(values[0], "\r\n") {
-			return 0
+			return tgUserMeta{}
 		}
 		if name != "hash" {
 			lines = append(lines, name+"="+values[0])
@@ -47,25 +56,65 @@ func verifiedUser(raw, token string, now time.Time) int64 {
 	mac := hmac.New(sha256.New, key.Sum(nil))
 	mac.Write([]byte(strings.Join(lines, "\n")))
 	if !hmac.Equal(mac.Sum(nil), hash) {
-		return 0
+		return tgUserMeta{}
 	}
 	date, err := strconv.ParseInt(fields.Get("auth_date"), 10, 64)
 	if err != nil || date > now.Unix()+30 || date < now.Unix()-86400 {
-		return 0
+		return tgUserMeta{}
 	}
-	var user struct{ ID int64 }
+	var user tgUserMeta
 	if json.Unmarshal([]byte(fields.Get("user")), &user) != nil || user.ID <= 0 {
-		return 0
+		return tgUserMeta{}
 	}
-	return user.ID
+	return user
+}
+
+// https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
+func verifiedUser(raw, token string, now time.Time) int64 {
+	return verifiedUserMeta(raw, token, now).ID
+}
+
+func (s *Server) syncTelegramProfile(ctx context.Context, actor int64, u tgUserMeta) {
+	if actor <= 0 {
+		return
+	}
+	username := strings.TrimPrefix(strings.TrimSpace(u.Username), "@")
+	if len([]rune(username)) > 48 {
+		username = string([]rune(username)[:48])
+	}
+	display := ""
+	if username != "" {
+		display = "@" + username
+	} else {
+		display = strings.TrimSpace(u.FirstName + " " + u.LastName)
+		if len([]rune(display)) > 48 {
+			display = string([]rune(display)[:48])
+		}
+	}
+	lang := strings.ToLower(strings.TrimSpace(u.LanguageCode))
+	if len(lang) > 8 {
+		lang = lang[:8]
+	}
+	hasAvatar := strings.TrimSpace(u.PhotoURL) != ""
+	_, _ = s.Pool.Exec(ctx, `UPDATE profiles
+		SET telegram_username = CASE WHEN $2<>'' THEN $2 ELSE telegram_username END,
+		    display_name = CASE WHEN $3<>'' THEN $3 ELSE display_name END,
+		    has_avatar = has_avatar OR $4,
+		    is_premium = is_premium OR $5,
+		    language_code = CASE WHEN $6<>'' THEN $6 ELSE language_code END
+		WHERE id=$1`, actor, username, display, hasAvatar, u.IsPremium, lang)
 }
 
 func (s *Server) telegramProfile(ctx context.Context, raw string) (int64, error) {
-	tg := verifiedUser(raw, s.BotToken, s.now())
-	if tg == 0 {
+	u := verifiedUserMeta(raw, s.BotToken, s.now())
+	if u.ID == 0 {
 		return 0, problem{"profile", "Откройте игру заново из Telegram.", 401}
 	}
-	return s.linkedProfile(ctx, tg)
+	id, err := s.linkedProfile(ctx, u.ID)
+	if err == nil {
+		s.syncTelegramProfile(ctx, id, u)
+	}
+	return id, err
 }
 func (s *Server) linkedProfile(ctx context.Context, tg int64) (int64, error) {
 	var id int64

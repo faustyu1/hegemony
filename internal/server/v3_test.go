@@ -187,3 +187,57 @@ func TestV3AdvancedBots(t *testing.T) {
 		t.Fatalf("expected 4 distinct botStyle labels, got %+v", seenStyles)
 	}
 }
+
+func TestV3BansAntiBotAndUsernames(t *testing.T) {
+	app, a, b := setup(t)
+	ctx := t.Context()
+	// Ensure both profiles exist.
+	a.must(t, "GET", "state", "", "", 200)
+	b.must(t, "GET", "state", "", "", 200)
+
+	// Make A a global admin with Telegram username, B a regular user without avatar.
+	app.Admin.TelegramID = 777001
+	if _, err := app.Pool.Exec(ctx, "INSERT INTO player_links(actor,telegram_id) VALUES(1,777001)"); err != nil {
+		t.Fatal(err)
+	}
+	app.syncTelegramProfile(ctx, 1, tgUserMeta{ID: 777001, Username: "chief_admin", PhotoURL: "https://t.me/i/userpic/1.jpg", LanguageCode: "ru"})
+
+	// Anti-bot filter check on B (missing avatar, username, telegram, language).
+	abRaw, _ := json.Marshal(antiBotConfig{Enabled: true, RequireTelegram: true, RequireAvatar: true, RequireUsername: true, AllowedLanguages: []string{"ru"}})
+	tx, err := app.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.checkAntiBot(ctx, tx, 2, abRaw); err == nil {
+		t.Fatal("expected antibot to block B")
+	}
+	if err := app.checkAntiBot(ctx, tx, 1, abRaw); err != nil {
+		t.Fatalf("expected admin/verified A to pass antibot, got %v", err)
+	}
+	_ = tx.Rollback(ctx)
+
+	// A sends a chat message and state reports latestChatId + authorName = @chief_admin.
+	a.must(t, "POST", "countries", aFound, "found000", 200)
+	a.must(t, "POST", "country/messages", `{"body":"Всем привет!","poll":false}`, "msg00001", 200)
+	st := a.read(t)
+	if st.LatestChatID == 0 || st.LatestChatActor != 1 {
+		t.Fatalf("expected latestChatId/Actor set, got %d / %d", st.LatestChatID, st.LatestChatActor)
+	}
+	cRaw := a.must(t, "GET", "country/council", "", "", 200)
+	var councilResp struct {
+		Messages []struct {
+			AuthorName string `json:"authorName"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(cRaw, &councilResp); err != nil || len(councilResp.Messages) != 1 || councilResp.Messages[0].AuthorName != "@chief_admin" {
+		t.Fatalf("expected @chief_admin authorName, got %s err=%v", string(cRaw), err)
+	}
+
+	// Admin bans B -> B gets 403 on next request.
+	a.must(t, "POST", "admin/players/2/ban", `{"banned":true,"reason":"спам"}`, "", 200)
+	b.must(t, "GET", "state", "", "", 403)
+
+	// Admin unbans B -> B can access again.
+	a.must(t, "POST", "admin/players/2/ban", `{"banned":false}`, "", 200)
+	b.must(t, "GET", "state", "", "", 200)
+}

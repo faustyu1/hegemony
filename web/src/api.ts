@@ -30,12 +30,45 @@ export type TimelapseData = {
   countries: Record<string, { name: string; color: string }>;
 };
 
+export type AntiBotConfig = {
+  enabled: boolean;
+  requireTelegram: boolean;
+  requireAvatar: boolean;
+  requireUsername: boolean;
+  requirePremium: boolean;
+  allowedLanguages?: string[];
+};
+
+export type AdminPlayer = {
+  actor: number;
+  username: string;
+  displayName: string;
+  telegramId: number;
+  hasAvatar: boolean;
+  isPremium: boolean;
+  language: string;
+  banned: boolean;
+  banReason: string;
+  bannedAt?: string;
+  createdAt: string;
+};
+
+export type CouncilMessage = Model["Council"]["messages"][number] & {
+  authorName?: string;
+};
+
+export type Council = Omit<Model["Council"], "messages"> & {
+  messages: CouncilMessage[];
+};
+
 export type State = Model["State"] & {
   roomName?: string;
   isHost?: boolean;
   isAdmin?: boolean;
   seasonEndTick?: number;
   canCitizenAction?: boolean;
+  latestChatId?: number;
+  latestChatActor?: number;
   forecast?: Model["Report"];
   ready?: ReadyState;
   worldNews?: { id: number; tick: number; body: string }[];
@@ -112,6 +145,7 @@ export interface RoomSummary {
   revision: number;
   mapConfig: MapConfig;
   mapStats: MapStats;
+  antiBot?: AntiBotConfig;
   isMember: boolean;
   isHost: boolean;
   createdAt: string;
@@ -149,6 +183,7 @@ export interface RoomConfigInput {
   tickIntervalMinutes: number;
   nightPause: boolean;
   mapConfig: MapConfig;
+  antiBot?: AntiBotConfig;
 }
 
 const hashParams = new URLSearchParams(location.hash.slice(1));
@@ -182,7 +217,7 @@ function scopedPath(path: string): string {
   if (!activeRoom) return path;
   if (
     path.startsWith("/rooms") ||
-    path.startsWith("/admin/rooms") ||
+    path.startsWith("/admin/") ||
     path.startsWith("/maps/") ||
     path.startsWith("/me") ||
     path.startsWith("/auth/")
@@ -203,6 +238,9 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const error = await res.json().catch(() => ({ message: "Нет связи с сервером." }));
+    if (res.status === 403 && error.code === "banned") {
+      throw new BannedError(error.message || "Доступ к игре заблокирован администратором.");
+    }
     throw new Error(error.message || "Ошибка запроса.");
   }
   return res.json();
@@ -278,6 +316,7 @@ export function amount(n: number, plus = false) {
 }
 
 export class AuthRequired extends Error {}
+export class BannedError extends Error {}
 
 export async function fetchMe(): Promise<MeProfile> {
   return request<MeProfile>("/me");
@@ -330,6 +369,23 @@ export async function fetchAdminRooms(): Promise<{
   rooms: RoomSummary[];
 }> {
   return request("/admin/rooms");
+}
+
+export async function fetchAdminPlayers(q = ""): Promise<{ items: AdminPlayer[] }> {
+  const qs = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+  return request(`/admin/players${qs}`);
+}
+
+export async function banAdminPlayer(
+  actor: number,
+  banned: boolean,
+  reason = "",
+): Promise<{ ok: boolean; actor: number; banned: boolean }> {
+  return request(`/admin/players/${actor}/ban`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ banned, reason }),
+  });
 }
 
 export function exportRoomSaveUrl(code: string): string {

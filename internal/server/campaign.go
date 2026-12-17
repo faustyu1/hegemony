@@ -453,10 +453,25 @@ func council(ctx context.Context, tx pgx.Tx, id, actor int64, role string, now t
 	}
 	out["recruiting"] = recruiting
 	for field, q := range map[string]string{
-		"members":      `SELECT tg_id AS id,'Игрок №'||tg_id AS name,role,active_at>$2 AS active FROM members WHERE country_id=$1 ORDER BY role='owner' DESC,tg_id`,
-		"applications": `SELECT id,'Игрок №'||actor AS "playerName",expires AS "expiresTick" FROM applications WHERE country_id=$1 AND $2::bool ORDER BY id`,
-		"invites":      `SELECT code,remaining AS "usesLeft",expires_at AS "expiresAt" FROM invites WHERE country_id=$1 AND remaining>0 AND expires_at>$2 ORDER BY expires_at DESC`,
-		"messages":     `SELECT id,actor,body,poll,tick,(SELECT count(*) FROM votes WHERE message_id=m.id AND yes) AS yes,(SELECT count(*) FROM votes WHERE message_id=m.id AND NOT yes) AS no,coalesce((SELECT CASE WHEN yes THEN 'yes' ELSE 'no' END FROM votes WHERE message_id=m.id AND actor=$2),'') AS vote FROM messages m WHERE country_id=$1 ORDER BY id DESC LIMIT 50`,
+		"members": `SELECT m.tg_id AS id,
+			coalesce(NULLIF(CASE WHEN pr.telegram_username<>'' THEN '@'||pr.telegram_username ELSE '' END,''), NULLIF(pr.display_name,''), 'Игрок №'||m.tg_id) AS name,
+			m.role, m.active_at>$2 AS active
+			FROM members m LEFT JOIN profiles pr ON pr.id=m.tg_id
+			WHERE m.country_id=$1 ORDER BY m.role='owner' DESC, m.tg_id`,
+		"applications": `SELECT a.id,
+			coalesce(NULLIF(CASE WHEN pr.telegram_username<>'' THEN '@'||pr.telegram_username ELSE '' END,''), NULLIF(pr.display_name,''), 'Игрок №'||a.actor) AS "playerName",
+			a.expires AS "expiresTick"
+			FROM applications a LEFT JOIN profiles pr ON pr.id=a.actor
+			WHERE a.country_id=$1 AND $2::bool ORDER BY a.id`,
+		"invites": `SELECT code,remaining AS "usesLeft",expires_at AS "expiresAt" FROM invites WHERE country_id=$1 AND remaining>0 AND expires_at>$2 ORDER BY expires_at DESC`,
+		"messages": `SELECT m.id, m.actor,
+			coalesce(NULLIF(CASE WHEN pr.telegram_username<>'' THEN '@'||pr.telegram_username ELSE '' END,''), NULLIF(pr.display_name,''), 'Игрок №'||m.actor) AS "authorName",
+			m.body, m.poll, m.tick,
+			(SELECT count(*) FROM votes WHERE message_id=m.id AND yes) AS yes,
+			(SELECT count(*) FROM votes WHERE message_id=m.id AND NOT yes) AS no,
+			coalesce((SELECT CASE WHEN yes THEN 'yes' ELSE 'no' END FROM votes WHERE message_id=m.id AND actor=$2),'') AS vote
+			FROM messages m LEFT JOIN profiles pr ON pr.id=m.actor
+			WHERE m.country_id=$1 ORDER BY m.id DESC LIMIT 50`,
 	} {
 		var arg any
 		switch field {

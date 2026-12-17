@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ArrowLeft, Dices, Globe, Lock, RefreshCw } from "@lucide/vue";
+import { ArrowLeft, Dices, Globe, Lock, RefreshCw, ShieldCheck } from "@lucide/vue";
 import { onMounted, ref, watch } from "vue";
 import {
+  type AntiBotConfig,
   createRoom,
   type MapConfig,
   type MapStats,
@@ -29,6 +30,15 @@ const visibility = ref<"public" | "private">(props.editing?.visibility ?? "priva
 const maxPlayers = ref(props.editing?.maxPlayers ?? 12);
 const botsCount = ref(props.editing?.botsCount ?? 0);
 const allowLateJoin = ref(props.editing?.allowLateJoin ?? false);
+const antiBot = ref<AntiBotConfig>({
+  enabled: props.editing?.antiBot?.enabled ?? false,
+  requireTelegram: props.editing?.antiBot?.requireTelegram ?? true,
+  requireAvatar: props.editing?.antiBot?.requireAvatar ?? true,
+  requireUsername: props.editing?.antiBot?.requireUsername ?? false,
+  requirePremium: props.editing?.antiBot?.requirePremium ?? false,
+  allowedLanguages: props.editing?.antiBot?.allowedLanguages ?? [],
+});
+const antiBotLangsText = ref((props.editing?.antiBot?.allowedLanguages ?? []).join(", "));
 const seasonDays = ref(props.editing?.seasonDays ?? 60);
 const tickIntervalMinutes = ref(props.editing?.tickIntervalMinutes ?? 180);
 const nightPause = ref(props.editing?.nightPause ?? true);
@@ -137,6 +147,22 @@ async function submit() {
     tickIntervalMinutes: tickIntervalMinutes.value,
     nightPause: nightPause.value,
     mapConfig: { ...mapConfig.value },
+    antiBot: antiBot.value.enabled
+      ? {
+          ...antiBot.value,
+          allowedLanguages: antiBotLangsText.value
+            .split(/[\s,;]+/)
+            .map((s) => s.trim().toLowerCase())
+            .filter(Boolean),
+        }
+      : {
+          enabled: false,
+          requireTelegram: false,
+          requireAvatar: false,
+          requireUsername: false,
+          requirePremium: false,
+          allowedLanguages: [],
+        },
   };
   try {
     if (props.editing) {
@@ -218,6 +244,38 @@ async function submit() {
             <input v-model="allowLateJoin" type="checkbox">
             <span>Разрешить вход новым игрокам после старта</span>
           </label>
+        </section>
+
+        <section class="card">
+          <h2 style="display: flex; align-items: center; gap: 6px;">
+            <ShieldCheck :size="17" /> Защита от ботов при входе
+          </h2>
+          <label class="check-row">
+            <input v-model="antiBot.enabled" type="checkbox">
+            <span><b>Включить фильтр для новых участников</b></span>
+          </label>
+          <template v-if="antiBot.enabled">
+            <label class="check-row">
+              <input v-model="antiBot.requireTelegram" type="checkbox">
+              <span>Только аккаунты Telegram</span>
+            </label>
+            <label class="check-row">
+              <input v-model="antiBot.requireAvatar" type="checkbox">
+              <span>Требовать аватарку в Telegram</span>
+            </label>
+            <label class="check-row">
+              <input v-model="antiBot.requireUsername" type="checkbox">
+              <span>Требовать <code>@username</code> в Telegram</span>
+            </label>
+            <label class="check-row">
+              <input v-model="antiBot.requirePremium" type="checkbox">
+              <span>Только Telegram Premium</span>
+            </label>
+            <label class="field">
+              <span>Разрешённые языки Telegram (необязательно)</span>
+              <input v-model="antiBotLangsText" type="text" placeholder="Например: ru, uk, be, kk">
+            </label>
+          </template>
         </section>
 
         <section class="card">

@@ -61,6 +61,8 @@ type state struct {
 	Final            bool             `json:"final"`
 	SeasonEndTick    int64            `json:"seasonEndTick"`
 	CanCitizenAction bool             `json:"canCitizenAction,omitempty"`
+	LatestChatID     int64            `json:"latestChatId,omitempty"`
+	LatestChatActor  int64            `json:"latestChatActor,omitempty"`
 	Forecast         *domain.Report   `json:"forecast,omitempty"`
 	Ready            *readyState      `json:"ready,omitempty"`
 	Event            string           `json:"event"`
@@ -123,6 +125,7 @@ func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state,
 		err := tx.QueryRow(ctx, "SELECT country_id,role,last_action_tick,EXISTS(SELECT FROM allies a JOIN allies b USING(alliance_id) WHERE a.country_id=m.country_id AND b.country_id<>m.country_id) FROM members m WHERE tg_id=$1", actor).Scan(&id, &out.Role, &lastAction, &shared)
 		if err == nil {
 			out.CanCitizenAction = lastAction < out.Tick
+		_ = tx.QueryRow(ctx, "SELECT id, actor FROM messages WHERE country_id=$1 ORDER BY id DESC LIMIT 1", id).Scan(&out.LatestChatID, &out.LatestChatActor)
 			c, err := country(ctx, tx, id)
 			if err != nil {
 				return err

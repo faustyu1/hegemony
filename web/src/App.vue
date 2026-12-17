@@ -24,6 +24,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import {
   AuthRequired,
   amount,
+  BannedError,
   command,
   fetchMe,
   initialRoomCode,
@@ -59,6 +60,7 @@ const inviteRoomCode = ref(initialRoomCode());
 const copiedRoomLink = ref(false);
 const state = shallowRef<State>();
 const auth = ref("");
+const bannedMsg = ref("");
 const wiki = ref(false);
 const hostPanel = ref(false);
 async function logout() {
@@ -76,6 +78,47 @@ const locked = computed(() =>
   state.value?.clock ? state.value.clock.phase !== "day" : !!state.value?.paused,
 );
 const section = ref("");
+function chatSeenKey(): string {
+  const cid = state.value?.country?.id ?? 0;
+  return cid ? `hegemony_chat_seen_${currentRoomCode.value || "global"}_${cid}` : "";
+}
+const lastSeenChatId = ref(0);
+function syncSeenChat() {
+  const k = chatSeenKey();
+  if (!k) {
+    lastSeenChatId.value = 0;
+    return;
+  }
+  const raw = Number(localStorage.getItem(k) || "0");
+  lastSeenChatId.value = Number.isFinite(raw) ? raw : 0;
+}
+function markChatSeen() {
+  const k = chatSeenKey();
+  const latest = state.value?.latestChatId ?? 0;
+  if (k && latest > lastSeenChatId.value) {
+    lastSeenChatId.value = latest;
+    try {
+      localStorage.setItem(k, String(latest));
+    } catch {}
+  }
+}
+const unreadChat = computed(() => {
+  const st = state.value;
+  if (!st?.country || !st.latestChatId) return false;
+  if (tab.value === "Мир" && section.value === "Чат") return false;
+  if (me.value && st.latestChatActor === me.value.actor) return false;
+  return st.latestChatId > lastSeenChatId.value;
+});
+watch(
+  () => [currentRoomCode.value, state.value?.country?.id],
+  () => syncSeenChat(),
+);
+watch(
+  () => [tab.value, section.value, state.value?.latestChatId],
+  () => {
+    if (tab.value === "Мир" && section.value === "Чат") markChatSeen();
+  },
+);
 function showSection(view: string) {
   section.value = view;
   tab.value = "Мир";
@@ -173,6 +216,12 @@ async function load(passive = false) {
       color.value = palette.find((c) => !used.value.has(c)) ?? "#913A55";
   } catch (e) {
     if (v !== version) return;
+    if (e instanceof BannedError) {
+      bannedMsg.value = e.message;
+      state.value = undefined;
+      disconnectStream();
+      return;
+    }
     if (e instanceof AuthRequired) {
       auth.value = e.message;
       state.value = undefined;
@@ -318,6 +367,12 @@ onMounted(async () => {
     me.value = await fetchMe();
     view.value = "hub";
   } catch (e) {
+    if (e instanceof BannedError) {
+      bannedMsg.value = e.message;
+      state.value = undefined;
+      disconnectStream();
+      return;
+    }
     if (e instanceof AuthRequired) {
       auth.value = e.message;
     } else {
@@ -379,7 +434,12 @@ const tabs = computed(() =>
 const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !== "terrain"));
 </script>
 <template>
-  <TelegramLogin v-if="auth" :browser="auth === 'login'" @wiki="wiki = true" />
+  <div v-if="bannedMsg" class="banned-screen" role="alert">
+    <Shield :size="40" />
+    <h1>Доступ заблокирован</h1>
+    <p>{{ bannedMsg }}</p>
+  </div>
+  <TelegramLogin v-else-if="auth" :browser="auth === 'login'" @wiki="wiki = true" />
   <RoomCreator
     v-else-if="view === 'create'"
     @back="view = 'hub'"
@@ -490,7 +550,7 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
             tab = t;
           "
         >
-          {{ t }}
+          {{ t }}<i v-if="t === 'Мир' && unreadChat" class="unread-dot" aria-hidden="true" />
         </button>
       </nav>
       <div ref="panel" class="panel">
@@ -650,7 +710,7 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
               <div class="quick">
                 <button type="button" @click="showSection('Провинции')">Земли</button
                 ><button type="button" @click="showSection('Гарнизон')">Гарнизон</button
-                ><button type="button" @click="showSection('Исследования')">Фокусы</button>
+                ><button type="button" @click="showSection('Исследования')">Исследования</button>
               </div>
               <h2 class="row">
                 Постройки <small>{{ current.buildings?.length }} из {{ slots }}</small>
@@ -841,8 +901,10 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
             :initial="tab === 'Вступить' ? 'Вступить' : section"
             :state="state"
             :current="current"
+            :unread-chat="unreadChat"
             @refresh="load()"
             @locate="locate"
+            @chat-seen="markChatSeen"
           />
         </div>
       </div>

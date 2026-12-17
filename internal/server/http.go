@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,20 +19,43 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func (s *Server) checkNotBanned(ctx context.Context, actor int64) error {
+	if actor <= 0 || s.isGlobalAdmin(ctx, actor) {
+		return nil
+	}
+	var banned bool
+	var reason string
+	if err := s.Pool.QueryRow(ctx, "SELECT banned, ban_reason FROM profiles WHERE id=$1", actor).Scan(&banned, &reason); err == nil && banned {
+		msg := "Доступ к игре заблокирован администратором."
+		if strings.TrimSpace(reason) != "" {
+			msg += " Причина: " + strings.TrimSpace(reason)
+		}
+		return problem{"banned", msg, 403}
+	}
+	return nil
+}
+
 func (s *Server) profile(w http.ResponseWriter, r *http.Request, create bool) (int64, error) {
 	ctx := r.Context()
 	if s.TelegramPlayers {
+		var id int64
+		var err error
 		if raw := r.Header.Get("X-Telegram-Init-Data"); raw != "" {
-			return s.telegramProfile(ctx, raw)
+			id, err = s.telegramProfile(ctx, raw)
+		} else {
+			id, err = s.websiteProfile(r)
 		}
-		return s.websiteProfile(r)
+		if err != nil {
+			return 0, err
+		}
+		return id, s.checkNotBanned(ctx, id)
 	}
 	var id int64
 	if cookie, err := r.Cookie("hegemony"); err == nil {
 		digest := sha256.Sum256([]byte(cookie.Value))
 		err = s.Pool.QueryRow(ctx, "SELECT id FROM profiles WHERE digest=$1", digest[:]).Scan(&id)
 		if err == nil {
-			return id, nil
+			return id, s.checkNotBanned(ctx, id)
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return 0, err
@@ -89,6 +113,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/me", s.jsonEndpoint(s.handleMe))
 	mux.HandleFunc("PUT /api/v1/me/notifications", s.jsonEndpoint(s.handleMeNotifications))
 	mux.HandleFunc("GET /api/v1/admin/rooms", s.jsonEndpoint(s.handleAdminRooms))
+	mux.HandleFunc("GET /api/v1/admin/players", s.jsonEndpoint(s.handleAdminPlayers))
+	mux.HandleFunc("POST /api/v1/admin/players/{id}/ban", s.jsonEndpoint(s.handleAdminBanPlayer))
 	mux.HandleFunc("GET /api/v1/showcase-maps", s.jsonEndpoint(s.handleShowcaseMaps))
 	mux.HandleFunc("GET /api/v1/rooms", s.jsonEndpoint(s.handleRoomsList))
 	mux.HandleFunc("POST /api/v1/rooms", s.jsonEndpoint(s.handleRoomCreate))

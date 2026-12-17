@@ -169,6 +169,7 @@ func (s *Server) openSession(ctx context.Context, code, verifier string) string 
 		ID       json.RawMessage `json:"id"`
 		Name     string          `json:"name"`
 		Username string          `json:"preferred_username"`
+		Picture  string          `json:"picture"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		log.Printf("weblogin id_token decode failed: %v", err)
@@ -195,16 +196,12 @@ func (s *Server) openSession(ctx context.Context, code, verifier string) string 
 		log.Printf("weblogin linkedProfile failed: %v", err)
 		return ""
 	}
-	displayName := strings.TrimSpace(claims.Name)
-	if displayName == "" && claims.Username != "" {
-		displayName = "@" + strings.TrimPrefix(strings.TrimSpace(claims.Username), "@")
-	}
-	if displayName != "" {
-		if len([]rune(displayName)) > 48 {
-			displayName = string([]rune(displayName)[:48])
-		}
-		_, _ = s.Pool.Exec(ctx, "UPDATE profiles SET display_name=$2 WHERE id=$1", actor, displayName)
-	}
+	s.syncTelegramProfile(ctx, actor, tgUserMeta{
+		ID:        userID,
+		FirstName: strings.TrimSpace(claims.Name),
+		Username:  claims.Username,
+		PhotoURL:  claims.Picture,
+	})
 	value := rand.Text() + rand.Text()
 	if _, err = s.Pool.Exec(ctx, "INSERT INTO web_sessions(digest,actor,expires_at) VALUES($1,$2,$3)", digest(value), actor, now.Add(sessionLife)); err != nil {
 		log.Printf("weblogin insert session failed: %v", err)

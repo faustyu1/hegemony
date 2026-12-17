@@ -16,6 +16,7 @@ import {
 import { computed, nextTick, provide, reactive, ref, shallowRef, watch } from "vue";
 import {
   type Commands,
+  type Council,
   command,
   type Leaderboard,
   type Model,
@@ -31,12 +32,17 @@ import SocietyView from "./SocietyView.vue";
 import TimelapseModal from "./TimelapseModal.vue";
 import GameDialog from "./ui/GameDialog.vue";
 
-const props = defineProps<{ state: State; current: Province; initial: string }>();
-const emit = defineEmits<{ refresh: []; locate: [id: number] }>();
+const props = defineProps<{
+  state: State;
+  current: Province;
+  initial: string;
+  unreadChat?: boolean;
+}>();
+const emit = defineEmits<{ refresh: []; locate: [id: number]; chatSeen: [] }>();
 const section = ref(props.initial);
 const timelapseOpen = ref(false);
 const board = shallowRef<Leaderboard>({ countries: [], alliances: [], final: false });
-const council = shallowRef<Model["Council"]>();
+const council = shallowRef<Council>();
 const relations = shallowRef<Model["Relations"]>({ alliances: [], pacts: [], invitations: [] });
 const contracts = shallowRef<Model["ContractList"]["items"]>([]);
 const error = ref(""),
@@ -52,7 +58,7 @@ async function refresh() {
     const [rank, rel, team, trade] = await Promise.all([
       request<Leaderboard>("/ranking"),
       request<Model["Relations"]>("/diplomacy"),
-      props.state.country ? request<Model["Council"]>("/country/council") : undefined,
+      props.state.country ? request<Council>("/country/council") : undefined,
       props.state.country ? request<Model["ContractList"]>("/market/contracts") : undefined,
     ]);
     if (counter !== version) return;
@@ -65,6 +71,13 @@ async function refresh() {
   }
 }
 watch(() => props.state, refresh, { immediate: true });
+watch(
+  section,
+  (v) => {
+    if (v === "Чат") emit("chatSeen");
+  },
+  { immediate: true },
+);
 async function top() {
   await nextTick();
   root.value?.closest(".panel")?.scrollTo({ top: 0 });
@@ -176,7 +189,10 @@ const menu = computed(() => [
           @click="section = item.title"
         >
           <component :is="item.icon" /><span
-            >{{ item.title }}<small>{{ item.detail }}</small></span
+            >{{ item.title
+            }}<i v-if="item.title === 'Чат' && unreadChat" class="unread-dot inline" /><small>{{
+              item.detail
+            }}</small></span
           ><ChevronRight />
         </button>
       </template>

@@ -49,6 +49,9 @@ var roomsSchema string
 //go:embed 013_v3_features.sql
 var v3Features string
 
+//go:embed 014_chat_bans_antispam.sql
+var chatBansAntispam string
+
 //go:embed room_schema.sql
 var roomTemplate string
 
@@ -105,7 +108,7 @@ func Init(ctx context.Context, p *pgxpool.Pool) (world.Map, error) {
 				return err
 			}
 		}
-		for index, script := range []string{admin, revision, clock, campaign, rules, decline, gameplayV2, roomsSchema, v3Features} {
+		for index, script := range []string{admin, revision, clock, campaign, rules, decline, gameplayV2, roomsSchema, v3Features, chatBansAntispam} {
 			tag, err = tx.Exec(ctx, "INSERT INTO schema_versions VALUES($1) ON CONFLICT DO NOTHING", index+5)
 			if err != nil {
 				return err

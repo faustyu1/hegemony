@@ -1,5 +1,5 @@
 import { type InjectionKey, inject } from "vue";
-import type { Commands, Leaderboard, Model, Province, State } from "./api";
+import type { Commands, Council, Leaderboard, Model, Province, State } from "./api";
 export const roles: Record<Model["Role"], string> = {
   owner: "Правитель",
   general: "Генерал",
@@ -19,7 +19,7 @@ export type Session = {
   current: Province;
   ranking: Leaderboard;
   relations: Model["Relations"];
-  council?: Model["Council"];
+  council?: Council;
   contracts: Model["ContractList"]["items"];
   locked: boolean;
   send: <P extends keyof Commands>(path: P, data: Commands[P], question?: string) => Promise<boolean>;

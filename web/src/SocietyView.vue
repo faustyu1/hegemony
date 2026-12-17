@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { BarChart2, Send } from "@lucide/vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { Model } from "./api";
 import { roles, useSession } from "./campaign";
 import GameSelect from "./ui/GameSelect.vue";
 
-defineProps<{ chat: boolean }>();
+const props = defineProps<{ chat: boolean }>();
 const g = useSession();
 const team = computed(() => g.council);
 const owner = computed(() => g.state.role === "owner");
@@ -23,8 +24,54 @@ const body = ref(""),
   poll = ref(false),
   code = ref(new URLSearchParams(location.search).get("join") ?? ""),
   copied = ref("");
+const feedEl = ref<HTMLElement>();
+const orderedMessages = computed(() => [...(team.value?.messages ?? [])].reverse());
+
+function scrollBottom(smooth = false) {
+  nextTick(() => {
+    const el = feedEl.value;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "instant" });
+  });
+}
+
+function authorColor(actor: number): string {
+  const colors = ["#2b6f75", "#9d4e3d", "#566396", "#874a69", "#3f7d58", "#9a6c1f"];
+  return colors[Math.abs(actor) % colors.length];
+}
+
+function authorLabel(m: { actor: number; authorName?: string }): string {
+  return m.authorName || `Игрок №${m.actor}`;
+}
+
+function authorInitial(m: { actor: number; authorName?: string }): string {
+  const label = authorLabel(m).replace(/^@/, "");
+  return (label[0] ?? "?").toUpperCase();
+}
+
+function votePct(count: number, yes: number, no: number): number {
+  const total = yes + no;
+  return total > 0 ? Math.round((count / total) * 100) : 0;
+}
+
+watch(
+  () => [props.chat, team.value?.messages.length, team.value?.messages[0]?.id],
+  () => {
+    if (props.chat) scrollBottom(false);
+  },
+);
+
+onMounted(() => {
+  if (props.chat) scrollBottom(false);
+});
+
 async function post() {
-  if (await g.send("/country/messages", { body: body.value, poll: poll.value })) body.value = "";
+  if (!body.value.trim()) return;
+  if (await g.send("/country/messages", { body: body.value.trim(), poll: poll.value })) {
+    body.value = "";
+    poll.value = false;
+    scrollBottom(true);
+  }
 }
 async function copy(key: string) {
   const room = new URLSearchParams(location.search).get("room");
@@ -70,28 +117,82 @@ const choices = ["yes", "no"] as const;
     </div>
   </template>
   <template v-else-if="team && chat">
-    <form @submit.prevent="post">
-      <label>{{ poll ? "Вопрос" : "Сообщение" }}<input maxlength="500" v-model="body" required></label>
-      <button type="button" role="switch" class="switch" :aria-checked="poll" @click="poll = !poll">
-        <i />Опрос на 8 дней
-      </button>
-      <button type="submit" class="primary" :disabled="g.locked || !body.trim()">Отправить</button>
-    </form>
-    <div v-for="m in team.messages" :key="m.id" class="entry">
-      <small>Игрок №{{ m.actor }} · День {{ m.tick }}</small>{{ m.body }}
-      <div class="row" v-if="m.poll">
+    <div class="messenger">
+      <div ref="feedEl" class="chat-feed">
+        <p v-if="!orderedMessages.length" class="chat-empty">
+          Сообщений пока нет. Напишите союзникам по стране или создайте опрос.
+        </p>
+        <div
+          v-for="m in orderedMessages"
+          :key="m.id"
+          class="msg-row"
+          :class="{ mine: m.actor === team.me }"
+        >
+          <span
+            v-if="m.actor !== team.me"
+            class="msg-avatar"
+            :style="{ background: authorColor(m.actor) }"
+            >{{
+              authorInitial(m)
+            }}</span
+          >
+          <div class="msg-bubble" :class="{ mine: m.actor === team.me, poll: m.poll }">
+            <div v-if="m.actor !== team.me" class="msg-author" :style="{ color: authorColor(m.actor) }">
+              {{ authorLabel(m) }}
+            </div>
+            <div v-if="m.poll" class="msg-poll-tag">Опрос · 8 дн.</div>
+            <div class="msg-text">{{ m.body }}</div>
+            <div v-if="m.poll" class="msg-poll-opts">
+              <button
+                type="button"
+                v-for="v in choices"
+                :key="v"
+                class="poll-opt"
+                :class="{ chosen: v === m.vote }"
+                :aria-pressed="v === m.vote"
+                :disabled="g.locked || g.state.tick >= m.tick + 8"
+                @click="g.send(`/country/messages/${m.id}/vote`, { yes: v === 'yes' })"
+              >
+                <span class="poll-bar" :style="{ width: `${votePct(m[v], m.yes, m.no)}%` }" />
+                <span class="poll-label">{{ v === "yes" ? "За" : "Против" }}</span>
+                <b class="poll-count">{{ m[v] }}</b>
+              </button>
+            </div>
+            <div class="msg-time">День {{ m.tick }}</div>
+          </div>
+        </div>
+      </div>
+
+      <form class="chat-composer" @submit.prevent="post">
         <button
           type="button"
-          v-for="v in choices"
-          :key="v"
-          class="light"
-          :aria-pressed="v === m.vote"
-          :disabled="g.locked || g.state.tick >= m.tick + 8"
-          @click="g.send(`/country/messages/${m.id}/vote`, { yes: v === 'yes' })"
+          class="comp-poll"
+          :class="{ active: poll }"
+          :aria-pressed="poll"
+          title="Оформить как опрос"
+          aria-label="Опрос"
+          @click="poll = !poll"
         >
-          {{ v === "yes" ? "За" : "Против" }} · {{ m[v] }}
+          <BarChart2 :size="18" />
         </button>
-      </div>
+        <input
+          v-model="body"
+          type="text"
+          maxlength="500"
+          :placeholder="poll ? 'Вопрос для опроса…' : 'Сообщение…'"
+          autocomplete="off"
+          required
+        >
+        <button
+          type="submit"
+          class="comp-send"
+          :disabled="g.locked || !body.trim()"
+          title="Отправить"
+          aria-label="Отправить"
+        >
+          <Send :size="17" />
+        </button>
+      </form>
     </div>
   </template>
   <template v-else-if="team">
@@ -204,3 +305,189 @@ const choices = ["yes", "no"] as const;
     </button>
   </template>
 </template>
+
+<style scoped>
+.messenger {
+  display: flex;
+  flex-direction: column;
+  height: min(560px, calc(100dvh - 210px));
+  min-height: 320px;
+  border-radius: 12px;
+  border: 1px solid #163c4120;
+  background: #f2efe2;
+  overflow: hidden;
+}
+.chat-feed {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.chat-empty {
+  margin: auto;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 240px;
+  line-height: 1.45;
+}
+.msg-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  max-width: 90%;
+}
+.msg-row.mine {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+.msg-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  color: #faf8ef;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+.msg-bubble {
+  padding: 8px 11px 6px;
+  border-radius: 14px 14px 14px 4px;
+  background: #fffdf6;
+  border: 1px solid #163c411a;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.38;
+  word-break: break-word;
+  box-shadow: 0 1px 2px #1034430d;
+}
+.msg-bubble.mine {
+  border-radius: 14px 14px 4px 14px;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.msg-author {
+  font-size: 11.5px;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+.msg-poll-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #b77b1a;
+  margin-bottom: 2px;
+}
+.msg-bubble.mine .msg-poll-tag {
+  color: var(--gold);
+}
+.msg-poll-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  min-width: 170px;
+}
+.poll-opt {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #163c4110;
+  color: inherit;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  border: 1px solid #163c4118;
+}
+.msg-bubble.mine .poll-opt {
+  background: #ffffff18;
+  border-color: #ffffff28;
+}
+.poll-opt.chosen {
+  border-color: #1e7a64;
+  font-weight: 600;
+}
+.msg-bubble.mine .poll-opt.chosen {
+  border-color: var(--gold);
+}
+.poll-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: #1e7a6428;
+  pointer-events: none;
+  transition: width 0.2s;
+}
+.msg-bubble.mine .poll-bar {
+  background: #f4c96838;
+}
+.poll-label,
+.poll-count {
+  position: relative;
+  z-index: 1;
+}
+.msg-time {
+  margin-top: 3px;
+  font-size: 10px;
+  color: var(--muted);
+  text-align: right;
+}
+.msg-bubble.mine .msg-time {
+  color: #b9d4cf;
+}
+.chat-composer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  background: #fffdf6;
+  border-top: 1px solid #163c411c;
+}
+.chat-composer input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 19px;
+  border: 1px solid #163c4128;
+  background: #f7f4e9;
+  font-size: 14px;
+  color: var(--ink);
+}
+.chat-composer input:focus {
+  outline: none;
+  border-color: var(--ink);
+  background: #fff;
+}
+.comp-poll,
+.comp-send {
+  width: 38px;
+  height: 38px;
+  min-height: 38px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  color: var(--ink);
+  background: #163c4110;
+}
+.comp-poll.active {
+  background: #f4c96866;
+  color: #5a3a06;
+}
+.comp-send {
+  background: var(--ink);
+  color: var(--paper);
+}
+.comp-send:disabled {
+  opacity: 0.4;
+}
+</style>
