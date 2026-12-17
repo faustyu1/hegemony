@@ -82,14 +82,12 @@ func (s *Server) syncTelegramProfile(ctx context.Context, actor int64, u tgUserM
 	if len([]rune(username)) > 48 {
 		username = string([]rune(username)[:48])
 	}
-	display := ""
-	if username != "" {
-		display = "@" + username
-	} else {
-		display = strings.TrimSpace(u.FirstName + " " + u.LastName)
-		if len([]rune(display)) > 48 {
-			display = string([]rune(display)[:48])
-		}
+	display := strings.TrimSpace(u.FirstName + " " + u.LastName)
+	if len([]rune(display)) > 48 {
+		display = string([]rune(display)[:48])
+	}
+	if display == "" {
+		display = username
 	}
 	lang := strings.ToLower(strings.TrimSpace(u.LanguageCode))
 	if len(lang) > 8 {

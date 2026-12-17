@@ -1,5 +1,18 @@
 <script setup lang="ts">
-import { Bell, BellOff, Check, Crown, Link2, LogOut, ShieldAlert, Sparkles, X } from "@lucide/vue";
+import {
+  Bell,
+  BellOff,
+  Check,
+  Crown,
+  Eye,
+  EyeOff,
+  Link2,
+  LogOut,
+  Send,
+  ShieldAlert,
+  Sparkles,
+  X,
+} from "@lucide/vue";
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   fetchPlayerProfile,
@@ -7,6 +20,7 @@ import {
   type PlayerProfile,
   profileUrl,
   updateNotifications,
+  updatePrivacy,
 } from "./api";
 
 const props = defineProps<{
@@ -25,7 +39,10 @@ const loading = ref(true);
 const error = ref("");
 const copied = ref(false);
 const notifyBusy = ref(false);
+const privacyBusy = ref(false);
 const imgBroken = ref(false);
+
+const tgHandle = computed(() => (profile.value?.username || "").replace(/^@/, "").trim());
 
 const initial = computed(() => {
   const name = (profile.value?.displayName || "?").replace(/^@/, "");
@@ -78,6 +95,21 @@ async function toggleNotify() {
     error.value = e instanceof Error ? e.message : "Не удалось обновить уведомления.";
   } finally {
     notifyBusy.value = false;
+  }
+}
+
+async function togglePrivacy() {
+  if (privacyBusy.value || !profile.value?.isMe) return;
+  privacyBusy.value = true;
+  error.value = "";
+  try {
+    const next = !(profile.value.showUsername ?? true);
+    const res = await updatePrivacy(next);
+    profile.value = { ...profile.value, showUsername: res.showUsername };
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось обновить приватность.";
+  } finally {
+    privacyBusy.value = false;
   }
 }
 
@@ -168,6 +200,33 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
           </div>
 
           <div class="pm-actions">
+            <a
+              v-if="tgHandle && (profile.showUsername !== false || profile.isMe)"
+              :href="`https://t.me/${encodeURIComponent(tgHandle)}`"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="pm-btn tg"
+            >
+              <Send :size="16" />
+              <span>Написать в Telegram (@{{ tgHandle }})</span>
+              <em v-if="profile.isMe && profile.showUsername === false" class="pm-hidden-tag">скрыт</em>
+            </a>
+
+            <button
+              v-if="profile.isMe && tgHandle"
+              type="button"
+              class="pm-btn"
+              :disabled="privacyBusy"
+              @click="togglePrivacy"
+            >
+              <Eye v-if="profile.showUsername !== false" :size="16" /><EyeOff v-else :size="16" />
+              {{
+                profile.showUsername !== false
+                  ? "Telegram @username в профиле: виден"
+                  : "Telegram @username в профиле: скрыт"
+              }}
+            </button>
+
             <button type="button" class="pm-btn share" @click="copyLink">
               <Check v-if="copied" :size="16" /><Link2 v-else :size="16" />
               {{ copied ? "Ссылка скопирована" : "Скопировать ссылку на профиль" }}
@@ -370,6 +429,10 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
   gap: 8px;
 }
 .pm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   width: 100%;
   min-height: 40px;
   padding: 0 14px;
@@ -378,10 +441,35 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
   color: var(--ink);
   font-size: 13.5px;
   font-weight: 600;
+  text-decoration: none;
   border: 1px solid #163c411c;
+  box-sizing: border-box;
+}
+.pm-btn svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 .pm-btn:hover {
   background: #163c411e;
+}
+.pm-btn.tg {
+  background: #229ed9;
+  color: #ffffff;
+  border-color: #1c88bc;
+}
+.pm-btn.tg:hover {
+  background: #1c8ec5;
+}
+.pm-hidden-tag {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(8, 32, 42, 0.32);
+  color: #f4f9fc;
+  margin-left: 2px;
 }
 .pm-btn.share {
   background: var(--ink);

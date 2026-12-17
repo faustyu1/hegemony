@@ -250,16 +250,19 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	var displayName, username, avatarURL string
 	notifyDM := true
-	_ = s.Pool.QueryRow(r.Context(), "SELECT coalesce(display_name,''), coalesce(telegram_username,''), coalesce(avatar_url,''), notify_dm FROM profiles WHERE id=$1", actor).Scan(&displayName, &username, &avatarURL, &notifyDM)
-	if username != "" {
-		displayName = "@" + username
+	showUsername := true
+	_ = s.Pool.QueryRow(r.Context(), "SELECT coalesce(display_name,''), coalesce(telegram_username,''), coalesce(avatar_url,''), notify_dm, show_username FROM profiles WHERE id=$1", actor).Scan(&displayName, &username, &avatarURL, &notifyDM, &showUsername)
+	if displayName == "" && username != "" {
+		displayName = username
 	}
 	var hasTelegram bool
 	_ = s.Pool.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM player_links WHERE actor=$1)", actor).Scan(&hasTelegram)
 	return map[string]any{
-		"actor":       actor,
-		"displayName": actorLabel(actor, displayName),
-		"avatarUrl":   avatarURL,
+		"actor":        actor,
+		"displayName":  actorLabel(actor, displayName),
+		"username":     username,
+		"showUsername": showUsername,
+		"avatarUrl":    avatarURL,
 		"webSession":  s.TelegramPlayers && r.Header.Get("X-Telegram-Init-Data") == "",
 		"botName":     s.BotName,
 		"isAdmin":     s.isGlobalAdmin(r.Context(), actor),
@@ -283,6 +286,23 @@ func (s *Server) handleMeNotifications(w http.ResponseWriter, r *http.Request) (
 		return nil, err
 	}
 	return map[string]any{"ok": true, "notifyDm": in.NotifyDM}, nil
+}
+
+func (s *Server) handleMePrivacy(w http.ResponseWriter, r *http.Request) (any, error) {
+	actor, err := s.profile(w, r, true)
+	if err != nil {
+		return nil, err
+	}
+	var in struct {
+		ShowUsername bool `json:"showUsername"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&in); err != nil {
+		return nil, invalid
+	}
+	if _, err := s.Pool.Exec(r.Context(), "UPDATE profiles SET show_username=$2 WHERE id=$1", actor, in.ShowUsername); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "showUsername": in.ShowUsername}, nil
 }
 
 func (s *Server) handleMapPreview(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -319,7 +339,7 @@ func (s *Server) handleRoomsList(w http.ResponseWriter, r *http.Request) (any, e
 	ctx := r.Context()
 	querySummary := `
 		SELECT r.id, r.code, r.name, r.visibility, r.status, r.host_actor,
-			coalesce(NULLIF(CASE WHEN p.telegram_username<>'' THEN '@'||p.telegram_username ELSE '' END,''), coalesce(p.display_name, '')),
+			coalesce(NULLIF(p.display_name, ''), CASE WHEN p.show_username THEN coalesce(p.telegram_username, '') ELSE '' END),
 			(SELECT count(*)::int FROM public.room_members rm WHERE rm.room_id = r.id),
 			r.max_players, r.bots_count, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
 			r.tick, r.revision, r.map_config, r.map_stats, r.anti_bot,
@@ -403,7 +423,7 @@ func (s *Server) handleRoomPreviewByCode(w http.ResponseWriter, r *http.Request)
 	var cfgBytes, statsBytes, antiBotBytes []byte
 	err := s.Pool.QueryRow(r.Context(), `
 		SELECT r.id, r.code, r.name, r.visibility, r.status, r.host_actor,
-			coalesce(NULLIF(CASE WHEN p.telegram_username<>'' THEN '@'||p.telegram_username ELSE '' END,''), coalesce(p.display_name, '')),
+			coalesce(NULLIF(p.display_name, ''), CASE WHEN p.show_username THEN coalesce(p.telegram_username, '') ELSE '' END),
 			(SELECT count(*)::int FROM public.room_members rm WHERE rm.room_id = r.id),
 			r.max_players, r.bots_count, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
 			r.tick, r.revision, r.map_config, r.map_stats, r.anti_bot,
@@ -446,7 +466,7 @@ func (s *Server) handleRoomDetail(w http.ResponseWriter, r *http.Request) (any, 
 	var cfgBytes, statsBytes, mapBytes, antiBotBytes []byte
 	err = s.Pool.QueryRow(ctx, `
 		SELECT r.id, r.code, r.name, r.visibility, r.status, r.host_actor,
-			coalesce(NULLIF(CASE WHEN p.telegram_username<>'' THEN '@'||p.telegram_username ELSE '' END,''), coalesce(p.display_name, '')),
+			coalesce(NULLIF(p.display_name, ''), CASE WHEN p.show_username THEN coalesce(p.telegram_username, '') ELSE '' END),
 			(SELECT count(*)::int FROM public.room_members rm WHERE rm.room_id = r.id),
 			r.max_players, r.bots_count, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
 			r.tick, r.revision, r.map_config, r.map_stats, r.anti_bot, r.map_data,
@@ -479,7 +499,7 @@ func (s *Server) handleRoomDetail(w http.ResponseWriter, r *http.Request) (any, 
 	_ = json.Unmarshal(mapBytes, &detail.Map)
 
 	rows, err := s.Pool.Query(ctx, `
-		SELECT rm.actor, coalesce(NULLIF(CASE WHEN p.telegram_username<>'' THEN '@'||p.telegram_username ELSE '' END,''), coalesce(p.display_name, '')), rm.role, rm.joined_at
+		SELECT rm.actor, coalesce(NULLIF(p.display_name, ''), CASE WHEN p.show_username THEN coalesce(p.telegram_username, '') ELSE '' END), rm.role, rm.joined_at
 		FROM public.room_members rm
 		LEFT JOIN public.profiles p ON p.id = rm.actor
 		WHERE rm.room_id = $1
@@ -971,7 +991,7 @@ func (s *Server) handleAdminRooms(w http.ResponseWriter, r *http.Request) (any, 
 	_ = s.Pool.QueryRow(ctx, "SELECT count(*)::int FROM public.profiles").Scan(&totalPlayers)
 	rows, err := s.Pool.Query(ctx, `
 		SELECT r.id, r.code, r.name, r.visibility, r.status, r.host_actor,
-			coalesce(NULLIF(CASE WHEN p.telegram_username<>'' THEN '@'||p.telegram_username ELSE '' END,''), coalesce(p.display_name, '')),
+			coalesce(NULLIF(p.display_name, ''), CASE WHEN p.show_username THEN coalesce(p.telegram_username, '') ELSE '' END),
 			(SELECT count(*)::int FROM public.room_members rm WHERE rm.room_id = r.id),
 			r.max_players, r.bots_count, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
 			r.tick, r.revision, r.map_config, r.map_stats, r.anti_bot,

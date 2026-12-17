@@ -200,7 +200,7 @@ func TestV3BansAntiBotAndUsernames(t *testing.T) {
 	if _, err := app.Pool.Exec(ctx, "INSERT INTO player_links(actor,telegram_id) VALUES(1,777001)"); err != nil {
 		t.Fatal(err)
 	}
-	app.syncTelegramProfile(ctx, 1, tgUserMeta{ID: 777001, Username: "chief_admin", PhotoURL: "https://t.me/i/userpic/1.jpg", LanguageCode: "ru"})
+	app.syncTelegramProfile(ctx, 1, tgUserMeta{ID: 777001, FirstName: "Главный", Username: "chief_admin", PhotoURL: "https://t.me/i/userpic/1.jpg", LanguageCode: "ru"})
 
 	// Anti-bot filter check on B (missing avatar, username, telegram, language).
 	abRaw, _ := json.Marshal(antiBotConfig{Enabled: true, RequireTelegram: true, RequireAvatar: true, RequireUsername: true, AllowedLanguages: []string{"ru"}})
@@ -229,8 +229,19 @@ func TestV3BansAntiBotAndUsernames(t *testing.T) {
 			AuthorName string `json:"authorName"`
 		} `json:"messages"`
 	}
-	if err := json.Unmarshal(cRaw, &councilResp); err != nil || len(councilResp.Messages) != 1 || councilResp.Messages[0].AuthorName != "@chief_admin" {
-		t.Fatalf("expected @chief_admin authorName, got %s err=%v", string(cRaw), err)
+	if err := json.Unmarshal(cRaw, &councilResp); err != nil || len(councilResp.Messages) != 1 || councilResp.Messages[0].AuthorName != "Главный" {
+		t.Fatalf("expected 'Главный' authorName, got %s err=%v", string(cRaw), err)
+	}
+
+	// Hide username via privacy toggle -> B no longer sees A's username in profile, A still sees it.
+	a.must(t, "PUT", "me/privacy", `{"showUsername":false}`, "", 200)
+	pRaw := b.must(t, "GET", "players/1/profile", "", "", 200)
+	var pubProf struct {
+		DisplayName string `json:"displayName"`
+		Username    string `json:"username"`
+	}
+	if err := json.Unmarshal(pRaw, &pubProf); err != nil || pubProf.DisplayName != "Главный" || pubProf.Username != "" {
+		t.Fatalf("expected hidden username for viewer B, got %s err=%v", string(pRaw), err)
 	}
 
 	// Admin bans B -> B gets 403 on next request.

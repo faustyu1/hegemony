@@ -1959,62 +1959,190 @@ main header.hud-bar {
   main:not(.full) .expand {
     right: calc(clamp(340px, 27vw, 405px) + 28px);
   }
+  main:not(.full) .lens-wrap {
+    max-width: calc(100% - clamp(340px, 27vw, 405px) - 52px);
+  }
 }
 
-/* --- Map Lens Switcher & Legend --- */
-.lens-dock {
+/* --- Sleek Custom Scrollbars --- */
+aside.province-sheet,
+.panel,
+.chat-feed,
+.wiki-body,
+.admin-body {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(16, 52, 67, 0.22) transparent;
+}
+aside.province-sheet::-webkit-scrollbar,
+.panel::-webkit-scrollbar,
+.chat-feed::-webkit-scrollbar,
+.wiki-body::-webkit-scrollbar,
+.admin-body::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+aside.province-sheet::-webkit-scrollbar-track,
+.panel::-webkit-scrollbar-track,
+.chat-feed::-webkit-scrollbar-track,
+.wiki-body::-webkit-scrollbar-track,
+.admin-body::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 8px 0;
+}
+aside.province-sheet::-webkit-scrollbar-thumb,
+.panel::-webkit-scrollbar-thumb,
+.chat-feed::-webkit-scrollbar-thumb,
+.wiki-body::-webkit-scrollbar-thumb,
+.admin-body::-webkit-scrollbar-thumb {
+  background: rgba(16, 52, 67, 0.2);
+  border-radius: 999px;
+}
+aside.province-sheet::-webkit-scrollbar-thumb:hover,
+.panel::-webkit-scrollbar-thumb:hover,
+.chat-feed::-webkit-scrollbar-thumb:hover,
+.wiki-body::-webkit-scrollbar-thumb:hover,
+.admin-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(16, 52, 67, 0.36);
+}
+aside.province-sheet::-webkit-scrollbar-button,
+.panel::-webkit-scrollbar-button,
+.chat-feed::-webkit-scrollbar-button,
+.wiki-body::-webkit-scrollbar-button,
+.admin-body::-webkit-scrollbar-button {
+  display: none;
+}
+
+/* --- Collapsible Map Lens Switcher & Legend --- */
+.lens-wrap {
   position: absolute;
-  left: 16px;
-  bottom: 72px;
+  left: 20px;
+  bottom: 78px;
   z-index: 4;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: calc(100% - 40px);
+  pointer-events: none;
+}
+.lens-wrap > * {
+  pointer-events: auto;
+}
+.lens-anchor {
+  position: relative;
+  flex-shrink: 0;
+}
+.lens-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 999px;
-  background: rgba(8, 32, 42, 0.88);
+  gap: 6px;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: rgba(8, 32, 42, 0.9);
   backdrop-filter: blur(8px);
-  border: 1px solid rgba(244, 201, 104, 0.28);
-  box-shadow: 0 8px 24px rgba(4, 16, 22, 0.35);
-}
-.lens-dock button {
-  min-height: 30px;
-  padding: 0 10px;
-  border-radius: 999px;
-  font-size: 12px;
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(244, 201, 104, 0.32);
+  box-shadow: 0 6px 20px rgba(4, 16, 22, 0.32);
+  color: var(--paper);
+  font-size: 12.5px;
   font-weight: 600;
-  color: #cfe4df;
-  gap: 5px;
   transition:
     background 0.14s,
-    color 0.14s;
+    color 0.14s,
+    border-color 0.14s;
 }
-.lens-dock button:hover {
+.lens-trigger:hover {
+  background: rgba(13, 46, 59, 0.96);
+  border-color: rgba(244, 201, 104, 0.55);
+}
+.lens-trigger.tinted {
+  background: var(--gold);
+  border-color: #d6a43a;
+  color: #0f303d;
+}
+.lens-trigger.tinted:hover {
+  background: #f6d178;
+}
+.lens-trigger svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.lens-trigger .lens-chev {
+  width: 14px;
+  height: 14px;
+  opacity: 0.78;
+  transition: transform 0.16s ease;
+}
+.lens-trigger.open .lens-chev {
+  transform: rotate(180deg);
+}
+.lens-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  min-width: 164px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(8, 32, 42, 0.95);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(244, 201, 104, 0.32);
+  box-shadow: 0 14px 32px rgba(4, 16, 22, 0.44);
+}
+.lens-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #d4e6e2;
+  white-space: nowrap;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.lens-menu button svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.lens-menu button:hover {
   background: #ffffff18;
   color: var(--paper);
 }
-.lens-dock button.active {
+.lens-menu button.active {
   background: var(--gold);
   color: #0f303d;
 }
 .lens-legend {
-  position: absolute;
-  left: 16px;
-  bottom: 112px;
-  z-index: 4;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 5px 11px;
+  gap: 6px 11px;
+  min-height: 36px;
+  padding: 6px 11px;
   border-radius: 10px;
   background: rgba(250, 248, 239, 0.92);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(16, 52, 67, 0.2);
   color: var(--ink);
   font-size: 11.5px;
   font-weight: 500;
   box-shadow: 0 6px 18px rgba(4, 16, 22, 0.22);
+  box-sizing: border-box;
 }
 .lens-legend span {
   display: inline-flex;
@@ -2029,22 +2157,22 @@ main header.hud-bar {
   border: 1px solid rgba(16, 52, 67, 0.25);
 }
 @media (max-width: 740px) {
-  .lens-dock {
+  .lens-wrap {
     left: 10px;
-    bottom: 58px;
+    bottom: 68px;
+    gap: 6px;
+    max-width: calc(100% - 20px);
   }
-  .lens-dock button {
-    padding: 0 8px;
-    min-height: 28px;
-  }
-  .lens-dock button span {
-    display: none;
+  .lens-trigger {
+    min-height: 32px;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
   }
   .lens-legend {
-    left: 10px;
-    bottom: 94px;
+    min-height: 32px;
     font-size: 10.5px;
     padding: 4px 8px;
-    gap: 6px 8px;
+    gap: 5px 8px;
   }
 }

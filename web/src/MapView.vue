@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import {
+  ChevronUp,
   Coins,
   Earth,
   Eye,
   EyeOff,
   Flag,
   Handshake,
+  Layers,
   LocateFixed,
   Maximize,
   Minimize,
@@ -25,12 +27,18 @@ const initialCamera = readCamera(props.state);
 const symbols = ref(initialCamera?.symbols ?? true);
 type Lens = "politics" | "resources" | "diplomacy" | "army";
 const lens = ref<Lens>("politics");
+const lensOpen = ref(false);
 const lenses: { id: Lens; label: string; icon: typeof Flag }[] = [
   { id: "politics", label: "Политика", icon: Flag },
   { id: "resources", label: "Ресурсы", icon: Coins },
   { id: "diplomacy", label: "Дипломатия", icon: Handshake },
   { id: "army", label: "Армия", icon: Swords },
 ];
+const activeLens = computed(() => lenses.find((l) => l.id === lens.value) ?? lenses[0]);
+function pickLens(id: Lens) {
+  lens.value = id;
+  lensOpen.value = false;
+}
 const relations = shallowRef<Model["Relations"]>();
 async function loadRelations() {
   try {
@@ -409,6 +417,7 @@ function resize() {
 const points = new Map<number, { x: number; y: number }>();
 let moved = 0;
 function down(e: PointerEvent) {
+  lensOpen.value = false;
   cancelAnimationFrame(flight);
   el.value?.setPointerCapture(e.pointerId);
   points.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
@@ -550,37 +559,54 @@ onUnmounted(() => {
         <Eye v-if="symbols" /><EyeOff v-else />
       </button>
     </div>
-    <nav class="lens-dock" aria-label="Слои карты">
-      <button
-        v-for="l in lenses"
-        :key="l.id"
-        type="button"
-        :class="{ active: lens === l.id }"
-        :aria-pressed="lens === l.id"
-        :title="l.label"
-        @click="lens = l.id"
-      >
-        <component :is="l.icon" :size="15" /><span>{{ l.label }}</span>
-      </button>
-    </nav>
-    <div v-if="lens === 'resources'" class="lens-legend">
-      <span><i style="background: #f5c542;" />Великий узел</span>
-      <span><i style="background: #d9922b;" />Торговый</span>
-      <span><i style="background: #4fa363;" />Чернозём</span>
-      <span><i style="background: #a86443;" />Руда</span>
-    </div>
-    <div v-else-if="lens === 'diplomacy'" class="lens-legend">
-      <span><i style="background: #2f8c6a;" />Вы</span>
-      <span><i style="background: #3b78b5;" />Альянс</span>
-      <span><i style="background: #d4a234;" />Пакт</span>
-      <span><i style="background: #c94a3d;" />Война</span>
-    </div>
-    <div v-else-if="lens === 'army'" class="lens-legend">
-      <span><i style="background: #e6dfba;" />1–2</span>
-      <span><i style="background: #e2bc6b;" />3–5</span>
-      <span><i style="background: #d68245;" />6–10</span>
-      <span><i style="background: #b53f35;" />11+</span>
-      <span><i style="background: #7b8a8f;" />?</span>
+    <div class="lens-wrap">
+      <div class="lens-anchor">
+        <div v-if="lensOpen" class="lens-menu">
+          <button
+            v-for="l in lenses"
+            :key="l.id"
+            type="button"
+            :class="{ active: lens === l.id }"
+            :aria-pressed="lens === l.id"
+            @click="pickLens(l.id)"
+          >
+            <component :is="l.icon" :size="15" />
+            <span>{{ l.label }}</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="lens-trigger"
+          :class="{ open: lensOpen, tinted: lens !== 'politics' }"
+          :aria-expanded="lensOpen"
+          aria-label="Слои карты"
+          title="Слои карты"
+          @click="lensOpen = !lensOpen"
+        >
+          <component :is="lens === 'politics' ? Layers : activeLens.icon" :size="15" />
+          <span>{{ lens === "politics" ? "Слои" : activeLens.label }}</span>
+          <ChevronUp :size="14" class="lens-chev" />
+        </button>
+      </div>
+      <div v-if="lens === 'resources'" class="lens-legend">
+        <span><i aria-hidden="true" style="background: #f5c542;" />Великий узел</span>
+        <span><i aria-hidden="true" style="background: #d9922b;" />Торговый</span>
+        <span><i aria-hidden="true" style="background: #4fa363;" />Чернозём</span>
+        <span><i aria-hidden="true" style="background: #a86443;" />Руда</span>
+      </div>
+      <div v-else-if="lens === 'diplomacy'" class="lens-legend">
+        <span><i aria-hidden="true" style="background: #2f8c6a;" />Вы</span>
+        <span><i aria-hidden="true" style="background: #3b78b5;" />Альянс</span>
+        <span><i aria-hidden="true" style="background: #d4a234;" />Пакт</span>
+        <span><i aria-hidden="true" style="background: #c94a3d;" />Война</span>
+      </div>
+      <div v-else-if="lens === 'army'" class="lens-legend">
+        <span><i aria-hidden="true" style="background: #e6dfba;" />1–2</span>
+        <span><i aria-hidden="true" style="background: #e2bc6b;" />3–5</span>
+        <span><i aria-hidden="true" style="background: #d68245;" />6–10</span>
+        <span><i aria-hidden="true" style="background: #b53f35;" />11+</span>
+        <span><i aria-hidden="true" style="background: #7b8a8f;" />?</span>
+      </div>
     </div>
     <div class="tools">
       <button type="button" aria-label="Приблизить" @click="fly(x, y, Math.min(3.2, scale * 1.35))">

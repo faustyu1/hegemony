@@ -56,7 +56,8 @@ export type AdminPlayer = {
 export type PlayerProfile = {
   actor: number;
   displayName: string;
-  username: string;
+  username?: string;
+  showUsername?: boolean;
   avatarUrl?: string;
   hasAvatar: boolean;
   isPremium: boolean;
@@ -189,6 +190,8 @@ export interface RoomDetail extends RoomSummary {
 export interface MeProfile {
   actor: number;
   displayName: string;
+  username?: string;
+  showUsername?: boolean;
   avatarUrl?: string;
   webSession: boolean;
   botName?: string;
@@ -352,6 +355,14 @@ export async function updateNotifications(notifyDm: boolean): Promise<{ notifyDm
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ notifyDm }),
+  });
+}
+
+export async function updatePrivacy(showUsername: boolean): Promise<{ showUsername: boolean }> {
+  return request<{ showUsername: boolean }>("/me/privacy", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ showUsername }),
   });
 }
 

@@ -199,10 +199,11 @@ type playerProfileStats struct {
 }
 
 type playerProfileDTO struct {
-	Actor       int64              `json:"actor"`
-	DisplayName string             `json:"displayName"`
-	Username    string             `json:"username"`
-	AvatarURL   string             `json:"avatarUrl,omitempty"`
+	Actor        int64              `json:"actor"`
+	DisplayName  string             `json:"displayName"`
+	Username     string             `json:"username,omitempty"`
+	ShowUsername bool               `json:"showUsername"`
+	AvatarURL    string             `json:"avatarUrl,omitempty"`
 	HasAvatar   bool               `json:"hasAvatar"`
 	IsPremium   bool               `json:"isPremium"`
 	CreatedAt   time.Time          `json:"createdAt"`
@@ -222,20 +223,25 @@ func (s *Server) handlePlayerProfile(w http.ResponseWriter, r *http.Request) (an
 	}
 	ctx := r.Context()
 	var out playerProfileDTO
-	var rawDisp string
+	var rawDisp, rawUser string
 	err = s.Pool.QueryRow(ctx, `SELECT id, coalesce(telegram_username,''), coalesce(display_name,''),
-		coalesce(avatar_url,''), has_avatar, is_premium, created_at, banned
+		show_username, coalesce(avatar_url,''), has_avatar, is_premium, created_at, banned
 		FROM profiles WHERE id=$1`, target).
-		Scan(&out.Actor, &out.Username, &rawDisp, &out.AvatarURL, &out.HasAvatar, &out.IsPremium, &out.CreatedAt, &out.Banned)
+		Scan(&out.Actor, &rawUser, &rawDisp, &out.ShowUsername, &out.AvatarURL, &out.HasAvatar, &out.IsPremium, &out.CreatedAt, &out.Banned)
 	if err != nil {
 		return nil, problem{"not_found", "Игрок не найден.", 404}
 	}
-	if out.Username != "" {
-		out.DisplayName = "@" + out.Username
-	} else {
-		out.DisplayName = actorLabel(out.Actor, rawDisp)
-	}
 	out.IsMe = viewer == target
+	if out.IsMe || out.ShowUsername {
+		out.Username = rawUser
+	}
+	if strings.TrimSpace(rawDisp) != "" {
+		out.DisplayName = strings.TrimSpace(rawDisp)
+	} else if out.Username != "" {
+		out.DisplayName = out.Username
+	} else {
+		out.DisplayName = actorLabel(out.Actor, "")
+	}
 
 	// Collect stats across all room schemas the player participated in (or current schema in tests).
 	var curSchema string
