@@ -30,7 +30,7 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, cmd command, result *rece
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
-	if id > 0 && (cmd.Action == "order" || cmd.Action == "policy" || cmd.Action == "build") {
+	if id > 0 && (cmd.Action == "order" || cmd.Action == "instant_trade" || cmd.Action == "policy" || cmd.Action == "build" || cmd.Action == "ready") {
 		var hiding bool
 		if err := tx.QueryRow(ctx, "SELECT underground FROM countries WHERE id=$1", id).Scan(&hiding); err != nil {
 			return err
@@ -101,18 +101,35 @@ func (s *Server) apply(ctx context.Context, tx pgx.Tx, cmd command, result *rece
 		}
 		_, err = tx.Exec(ctx, "INSERT INTO members(tg_id,country_id,role,active_at) VALUES($1,$2,'owner',$3)", cmd.Actor, result.ID, s.now())
 		return err
-	case "order", "cancel":
+	case "order", "instant_trade", "cancel":
 		if role != "owner" && role != "minister_economy" {
 			return forbidden
 		}
 		if cmd.Action == "order" {
 			return place(ctx, tx, id, cmd.Body, result)
 		}
+		if cmd.Action == "instant_trade" {
+			return instantTrade(ctx, tx, id, cmd.Body, result)
+		}
 		var in struct{ Action string }
 		if !decode(cmd.Body, &in) || in.Action != "cancel" {
 			return invalid
 		}
 		return refund(ctx, tx, int64(cmd.Province), id, "cancelled")
+	case "ready":
+		if role == "" || role == "citizen" {
+			return forbidden
+		}
+		var cur int64
+		if err := tx.QueryRow(ctx, "SELECT ready_tick FROM countries WHERE id=$1", id).Scan(&cur); err != nil {
+			return err
+		}
+		nextTick := result.Tick + 1
+		if cur == nextTick {
+			nextTick = 0
+		}
+		_, err = tx.Exec(ctx, "UPDATE countries SET ready_tick=$2 WHERE id=$1", id, nextTick)
+		return err
 	case "policy":
 		if role != "owner" {
 			return forbidden

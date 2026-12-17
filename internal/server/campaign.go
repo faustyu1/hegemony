@@ -17,7 +17,7 @@ import (
 )
 
 var campaignRoutes = map[string]string{
-	"GET /ranking": "ranking", "GET /country/council": "council", "GET /diplomacy": "diplomacy", "GET /market/contracts": "contracts",
+	"GET /ranking": "ranking", "GET /timelapse": "timelapse", "GET /country/council": "council", "GET /diplomacy": "diplomacy", "GET /market/contracts": "contracts",
 	"POST /country/invites": "invite", "POST /country/invites/revoke": "revoke", "POST /country/join": "join", "POST /country/recruiting": "recruiting", "POST /applications": "apply", "POST /applications/{id}/decision": "review", "POST /members/{id}/role": "assign", "POST /country/membership": "membership",
 	"POST /country/messages": "message", "POST /country/messages/{id}/vote": "vote", "POST /country/citizen-action": "citizenAction",
 	"POST /ruins/{id}/restore": "restore", "POST /country/capital": "capital", "POST /country/focus": "focus", "POST /buildings/{id}/demolish": "demolish", "POST /bridges": "bridge", "POST /colonies": "colony", "POST /provinces/{id}/recruit": "recruit",
@@ -424,6 +424,8 @@ func (s *Server) campaignRead(ctx context.Context, actor int64, action string) (
 		switch action {
 		case "ranking":
 			out, err = ranking(ctx, tx)
+		case "timelapse":
+			out, err = readTimelapse(ctx, tx)
 		case "council":
 			if id == 0 {
 				return forbidden
@@ -487,7 +489,7 @@ func ranking(ctx context.Context, tx pgx.Tx) (map[string]any, error) {
 	if out != nil {
 		return out, nil
 	}
-	countries, err := getList(ctx, tx, `SELECT id,name,color,flag,recruiting,underground,coalesce(capital_id,0) AS "capitalId",coalesce(alliance_id,0) AS "allianceId",lands,people,buildings,levels,points,row_number() OVER(ORDER BY points DESC,lands DESC,id) AS rank FROM scores ORDER BY rank`)
+	countries, err := getList(ctx, tx, `SELECT id,name,color,flag,recruiting,underground,is_bot AS "isBot",hubs,coalesce(capital_id,0) AS "capitalId",coalesce(alliance_id,0) AS "allianceId",lands,people,buildings,levels,points,row_number() OVER(ORDER BY points DESC,lands DESC,id) AS rank FROM scores ORDER BY rank`)
 	if err != nil {
 		return nil, err
 	}
@@ -561,6 +563,7 @@ func (g turn) finishSeason() error {
 		return err
 	}
 	standings["final"] = true
+	standings["nominations"] = computeNominations(g.ctx, g.tx)
 	if err := g.exec("UPDATE world SET paused=true,final_ranking=$1", standings); err != nil {
 		return err
 	}

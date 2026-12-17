@@ -46,6 +46,9 @@ var gameplayV2 string
 //go:embed 012_rooms.sql
 var roomsSchema string
 
+//go:embed 013_v3_features.sql
+var v3Features string
+
 //go:embed room_schema.sql
 var roomTemplate string
 
@@ -102,7 +105,7 @@ func Init(ctx context.Context, p *pgxpool.Pool) (world.Map, error) {
 				return err
 			}
 		}
-		for index, script := range []string{admin, revision, clock, campaign, rules, decline, gameplayV2, roomsSchema} {
+		for index, script := range []string{admin, revision, clock, campaign, rules, decline, gameplayV2, roomsSchema, v3Features} {
 			tag, err = tx.Exec(ctx, "INSERT INTO schema_versions VALUES($1) ON CONFLICT DO NOTHING", index+5)
 			if err != nil {
 				return err
@@ -110,6 +113,38 @@ func Init(ctx context.Context, p *pgxpool.Pool) (world.Map, error) {
 			if tag.RowsAffected() == 1 {
 				if _, err = tx.Exec(ctx, script); err != nil {
 					return err
+				}
+				// Apply per-room upgrades to any existing room schemas when migration 13 runs in public.
+				if index+5 == 13 {
+					var curSchema string
+					if err = tx.QueryRow(ctx, "SELECT current_schema()").Scan(&curSchema); err != nil {
+						return err
+					}
+					if curSchema == "public" {
+						rows, qerr := tx.Query(ctx, "SELECT schema_name FROM rooms WHERE schema_name IS NOT NULL")
+						if qerr != nil {
+							return qerr
+						}
+						var schemas []string
+						for rows.Next() {
+							var sn string
+							if rows.Scan(&sn) == nil && validSchemaName.MatchString(sn) {
+								schemas = append(schemas, sn)
+							}
+						}
+						rows.Close()
+						for _, sn := range schemas {
+							if _, err = tx.Exec(ctx, "SET LOCAL search_path TO "+sn+", public"); err != nil {
+								return err
+							}
+							if _, err = tx.Exec(ctx, v3Features); err != nil {
+								return err
+							}
+						}
+						if _, err = tx.Exec(ctx, "SET LOCAL search_path TO public"); err != nil {
+							return err
+						}
+					}
 				}
 			}
 		}
@@ -137,6 +172,11 @@ func CreateRoomSchema(ctx context.Context, tx pgx.Tx, schemaName string, m world
 		return err
 	}
 	if _, err := tx.Exec(ctx, "INSERT INTO provinces(id) SELECT generate_series(1,$1::integer)", len(m.Provinces)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE provinces p SET is_hub = true
+		FROM world, jsonb_array_elements(geography->'provinces') g
+		WHERE p.id = (g->>'id')::int AND g->>'modifier' = 'grand_hub'`); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO frontiers(a,b,river)

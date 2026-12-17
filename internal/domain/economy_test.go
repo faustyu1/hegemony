@@ -60,7 +60,7 @@ func TestProduction(t *testing.T) {
 	l[0].Buildings = []string{"factory", "farm"}
 	l = append(l, make([]Land, 19)...)
 	Advance(1, &c, l, e)
-	if c.Industry != 5220 || c.Food != 16635 || c.Report.Tax != 1427 {
+	if c.Industry != 5220 || c.Food != 15564 || c.Report.Tax != 1427 {
 		t.Fatal(c, *c.Report)
 	}
 	for _, x := range []Effects{{Economy: 3}, {Military: 2}, {Economy: 3, Military: 2}} {

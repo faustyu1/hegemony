@@ -82,6 +82,27 @@ function drawTerrain(c: Pen, p: Province, scale: number) {
     mountain(c, -12, 4, 0.83);
     mountain(c, 1, 0, 1.16);
     mountain(c, 14, 6, 0.72);
+  } else if (p.modifier === "grand_hub") {
+    // 8-point gilded citadel star for strategic Grand Hub provinces
+    c.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const ang = (i * Math.PI) / 8 - Math.PI / 2;
+      const rad = i % 2 === 0 ? 15 : 6.5;
+      const px = Math.cos(ang) * rad;
+      const py = Math.sin(ang) * rad;
+      if (i === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.closePath();
+    c.fillStyle = "#ffe07d";
+    c.fill();
+    c.strokeStyle = "#5c3b14";
+    c.lineWidth = 1.4;
+    c.stroke();
+    c.beginPath();
+    c.arc(0, 0, 4.2, 0, Math.PI * 2);
+    c.fillStyle = "#b8741e";
+    c.fill();
   } else if (p.modifier === "trade_hub") {
     line(c, [-11, 5, 0, -12, 11, 5], "#f4c968", "#664727");
     line(c, [-11, 5, 11, 5, 0, 11], "#b9873c", "#664727");
@@ -192,11 +213,13 @@ export function atlas(state: State) {
       c.fillStyle = p.ruin
         ? "#a4aaa2"
         : (p.ownerColor ??
-          (p.terrain === "hills"
-            ? "#bcba94"
-            : p.modifier === "chernozem"
-              ? "#daca83"
-              : tones[p.id % tones.length]));
+          (p.modifier === "grand_hub"
+            ? "#e8d284"
+            : p.terrain === "hills"
+              ? "#bcba94"
+              : p.modifier === "chernozem"
+                ? "#daca83"
+                : tones[p.id % tones.length]));
       c.fill(path);
       c.strokeStyle = "#4b6854";
       c.lineWidth = Math.min(1.55, 2.1 / scale);

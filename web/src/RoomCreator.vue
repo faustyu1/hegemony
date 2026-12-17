@@ -27,6 +27,7 @@ const emit = defineEmits<{
 const name = ref(props.editing?.name ?? "");
 const visibility = ref<"public" | "private">(props.editing?.visibility ?? "private");
 const maxPlayers = ref(props.editing?.maxPlayers ?? 12);
+const botsCount = ref(props.editing?.botsCount ?? 0);
 const allowLateJoin = ref(props.editing?.allowLateJoin ?? false);
 const seasonDays = ref(props.editing?.seasonDays ?? 60);
 const tickIntervalMinutes = ref(props.editing?.tickIntervalMinutes ?? 180);
@@ -130,6 +131,7 @@ async function submit() {
     name: trimmed,
     visibility: visibility.value,
     maxPlayers: maxPlayers.value,
+    botsCount: Math.max(0, Math.min(12, Math.min(botsCount.value, maxPlayers.value - 1))),
     allowLateJoin: allowLateJoin.value,
     seasonDays: seasonDays.value,
     tickIntervalMinutes: tickIntervalMinutes.value,
@@ -201,6 +203,16 @@ async function submit() {
               <input v-model.number="seasonDays" type="number" min="5" max="365">
             </label>
           </div>
+
+          <label class="field">
+            <span>ИИ-ботов при старте (0–12)</span>
+            <input
+              v-model.number="botsCount"
+              type="number"
+              min="0"
+              :max="Math.min(12, Math.max(0, maxPlayers - 1))"
+            >
+          </label>
 
           <label class="check-row">
             <input v-model="allowLateJoin" type="checkbox">

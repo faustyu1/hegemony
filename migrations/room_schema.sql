@@ -40,6 +40,8 @@ CREATE TABLE countries (
     hunger_days integer NOT NULL DEFAULT 0 CHECK (hunger_days >= 0),
     idle_days integer NOT NULL DEFAULT 0 CHECK (idle_days >= 0),
     collapse_reason text CHECK (collapse_reason IN ('hunger','abandoned')),
+    is_bot boolean NOT NULL DEFAULT false,
+    ready_tick bigint NOT NULL DEFAULT 0,
     CONSTRAINT active_capital CHECK ((archived_at IS NULL AND NOT underground) = (capital_id IS NOT NULL))
 );
 CREATE UNIQUE INDEX country_names ON countries(lower(name)) WHERE archived_at IS NULL;
@@ -66,6 +68,7 @@ CREATE TABLE provinces (
     cruisers integer NOT NULL DEFAULT 0 CHECK (cruisers BETWEEN 0 AND 2),
     radiation bigint NOT NULL DEFAULT 0,
     moved integer[] NOT NULL DEFAULT '{0,0,0}',
+    is_hub boolean NOT NULL DEFAULT false,
     UNIQUE(id, country_id)
 );
 ALTER TABLE countries ADD CONSTRAINT owns_capital FOREIGN KEY (capital_id, id)
@@ -351,7 +354,7 @@ CREATE TRIGGER reminder_revision AFTER INSERT ON reminders
 CREATE FUNCTION turnover(actor bigint, at_tick bigint) RETURNS bigint LANGUAGE sql STABLE AS $$
     SELECT (
         coalesce((SELECT sum(gold) FROM events
-            WHERE kind IN ('trade','barter','lease') AND tick > at_tick - 8 AND tick <= at_tick
+            WHERE kind IN ('trade','world_trade','barter','lease') AND tick > at_tick - 8 AND tick <= at_tick
             AND (source = actor OR target = actor)), 0)
         + coalesce((SELECT sum(quantity * CASE resource WHEN 'food' THEN 100 ELSE 300 END)
             FROM market_orders WHERE country_id = actor AND status = 'open'), 0)
@@ -360,14 +363,18 @@ CREATE FUNCTION turnover(actor bigint, at_tick bigint) RETURNS bigint LANGUAGE s
 $$;
 
 CREATE VIEW scores AS
-SELECT c.id, c.name, c.color, c.flag, c.recruiting, c.underground, c.capital_id,
+SELECT c.id, c.name, c.color, c.flag, c.recruiting, c.underground, c.capital_id, c.is_bot,
     a.alliance_id,
     count(p.id)::int AS lands,
+    count(*) FILTER (WHERE p.is_hub)::int AS hubs,
     coalesce(sum(p.population), 0)::bigint AS people,
     coalesce(sum(cardinality(p.buildings)), 0)::bigint AS buildings,
     (c.economy + c.military + c.state_level)::int AS levels,
     CASE WHEN c.underground THEN 0
-         ELSE count(p.id) * 100 + coalesce(sum(p.population * 10 + cardinality(p.buildings) * 25), 0) + (c.economy + c.military + c.state_level) * 50
+         ELSE count(p.id) * 150
+            + count(*) FILTER (WHERE p.is_hub) * 150
+            + coalesce(sum(p.population * 5 + cardinality(p.buildings) * 20), 0)
+            + (c.economy + c.military + c.state_level) * 75
     END::bigint AS points
 FROM countries c
 LEFT JOIN provinces p ON p.country_id = c.id
@@ -393,6 +400,12 @@ CREATE TABLE ruins (
     expires bigint NOT NULL CHECK (expires = since + 15)
 );
 
+CREATE TABLE timelapse (
+    tick bigint PRIMARY KEY,
+    owners jsonb NOT NULL,
+    countries jsonb NOT NULL
+);
+
 CREATE FUNCTION enqueue_notice() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF NEW.country_id IS NULL THEN
@@ -402,7 +415,8 @@ BEGIN
         SELECT NEW.id, l.telegram_id
         FROM members m
         JOIN public.player_links l ON l.actor = m.tg_id
-        WHERE m.country_id = NEW.country_id;
+        JOIN public.profiles pr ON pr.id = m.tg_id
+        WHERE m.country_id = NEW.country_id AND pr.notify_dm;
     END IF;
     RETURN NEW;
 END $$;

@@ -1,5 +1,5 @@
 import { type InjectionKey, inject } from "vue";
-import type { Commands, Model, Province, State } from "./api";
+import type { Commands, Leaderboard, Model, Province, State } from "./api";
 export const roles: Record<Model["Role"], string> = {
   owner: "Правитель",
   general: "Генерал",
@@ -17,7 +17,7 @@ export const events: Record<string, string> = {
 export type Session = {
   state: State;
   current: Province;
-  ranking: Model["Leaderboard"];
+  ranking: Leaderboard;
   relations: Model["Relations"];
   council?: Model["Council"];
   contracts: Model["ContractList"]["items"];

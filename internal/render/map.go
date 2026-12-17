@@ -212,7 +212,7 @@ func resource(c *gg.Context, p world.Province) {
 		c.LineTo(-1, -1)
 		c.SetHexColor("#ffffdc")
 		c.Fill()
-	case "trade_hub":
+	case "trade_hub", "grand_hub":
 		c.MoveTo(0, -11)
 		c.LineTo(10, 0)
 		c.LineTo(0, 11)

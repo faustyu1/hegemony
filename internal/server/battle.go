@@ -358,7 +358,7 @@ func (g turn) capture(p int, loser int64, loot bool) error {
 		}
 		kept := []string{}
 		for i, b := range buildings {
-			if draw(g.seed(fmt.Sprintf("ruin/%d", i)), 100) >= 30 {
+			if draw(g.seed(fmt.Sprintf("ruin/%d", i)), 100) >= 20 {
 				kept = append(kept, b)
 			}
 		}

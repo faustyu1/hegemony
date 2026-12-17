@@ -241,13 +241,19 @@ func (g turn) secede(id int64, capital int) error {
 
 func (g turn) effects(id int64) (domain.Effects, error) {
 	var e domain.Effects
-	err := g.row(`SELECT economy,military,state_level,event='winter',event='boom',event='drought',sick_until>=$2 FROM countries CROSS JOIN world WHERE id=$1`, id, g.out.Tick).Scan(&e.Economy, &e.Military, &e.State, &e.Winter, &e.Boom, &e.Drought, &e.Sick)
+	var isBot bool
+	err := g.row(`SELECT economy,military,state_level,is_bot,event='winter',event='boom',event='drought',sick_until>=$2 FROM countries CROSS JOIN world WHERE id=$1`, id, g.out.Tick).Scan(&e.Economy, &e.Military, &e.State, &isBot, &e.Winter, &e.Boom, &e.Drought, &e.Sick)
 	if err != nil {
 		return e, err
 	}
-	err = g.row(`SELECT count(*) FILTER(WHERE role<>'owner'),count(*) FILTER(WHERE role='owner')>0,count(*) FILTER(WHERE role='minister_economy')>0,NOT EXISTS(SELECT FROM members WHERE country_id=$1 AND active_at>$4 AND active_at<=$3) FROM members WHERE country_id=$1 AND active_at>$2 AND active_at<=$3`, id, g.now.Add(-24*time.Hour), g.now, g.now.Add(-7*24*time.Hour)).Scan(&e.ActiveOthers, &e.Ruler, &e.Economist, &e.Abandoned)
-	if err != nil {
-		return e, err
+	if isBot {
+		e.Ruler = true
+		e.Abandoned = false
+	} else {
+		err = g.row(`SELECT count(*) FILTER(WHERE role<>'owner'),count(*) FILTER(WHERE role='owner')>0,count(*) FILTER(WHERE role='minister_economy')>0,NOT EXISTS(SELECT FROM members WHERE country_id=$1 AND active_at>$4 AND active_at<=$3) FROM members WHERE country_id=$1 AND active_at>$2 AND active_at<=$3`, id, g.now.Add(-24*time.Hour), g.now, g.now.Add(-7*24*time.Hour)).Scan(&e.ActiveOthers, &e.Ruler, &e.Economist, &e.Abandoned)
+		if err != nil {
+			return e, err
+		}
 	}
 	err = g.row(`SELECT coalesce(sum(units[1]),0),coalesce(sum(units[2]),0),coalesce(sum(units[3]),0) FROM groups_abroad WHERE controller=$1`, id).Scan(&e.AwaySoldiers, &e.AwayTanks, &e.AwayCruisers)
 	return e, err
@@ -308,6 +314,9 @@ func (s *Server) advance(ctx context.Context, tx pgx.Tx, tick int64, at time.Tim
 			if err := g.exec("UPDATE groups_abroad SET units[1]=units[1]*85/100 WHERE controller=$1", id); err != nil {
 				return err
 			}
+			if err := g.note(id, "Голод! Не хватило провизии — счастье упало на 12%, часть пехоты погибла."); err != nil {
+				return err
+			}
 		}
 		if err := g.exec(`UPDATE countries SET gold=$2,food=$3,industry=$4,happiness=$5,quarantine=$6,report=$7,hunger_days=$8,idle_days=$9 WHERE id=$1`, id, c.Gold, c.Food, c.Industry, c.Happiness, c.Quarantine, c.Report, c.HungerDays, c.IdleDays); err != nil {
 			return err
@@ -324,6 +333,9 @@ func (s *Server) advance(ctx context.Context, tx pgx.Tx, tick int64, at time.Tim
 			return err
 		}
 	}
+	if err := g.runBots(); err != nil {
+		return err
+	}
 	if err := g.finishDay(); err != nil {
 		return err
 	}
@@ -331,6 +343,9 @@ func (s *Server) advance(ctx context.Context, tx pgx.Tx, tick int64, at time.Tim
 		return err
 	}
 	if err := g.exec("DELETE FROM groups_abroad WHERE units='{0,0,0}'"); err != nil {
+		return err
+	}
+	if err := recordTimelapseTx(ctx, tx, tick); err != nil {
 		return err
 	}
 	if err := g.exec(`INSERT INTO notices(tick,body) SELECT $1,'День '||$1::bigint||'. Стран в игре — '||count(*)||'. Провинций под управлением — '||coalesce(sum(lands),0)||'.' FROM scores`, tick); err != nil {

@@ -4,6 +4,7 @@ import {
   BookOpen,
   ChevronRight,
   Compass,
+  Film,
   Globe,
   Handshake,
   MessagesSquare,
@@ -13,18 +14,28 @@ import {
   Users,
 } from "@lucide/vue";
 import { computed, nextTick, provide, reactive, ref, shallowRef, watch } from "vue";
-import { type Commands, command, type Model, type Province, request, type State } from "./api";
+import {
+  type Commands,
+  command,
+  type Leaderboard,
+  type Model,
+  type Province,
+  request,
+  type State,
+} from "./api";
 import { events, sessionKey } from "./campaign";
 import ForeignView from "./ForeignView.vue";
 import ProvinceActions from "./ProvinceActions.vue";
 import ResearchView from "./ResearchView.vue";
 import SocietyView from "./SocietyView.vue";
+import TimelapseModal from "./TimelapseModal.vue";
 import GameDialog from "./ui/GameDialog.vue";
 
 const props = defineProps<{ state: State; current: Province; initial: string }>();
 const emit = defineEmits<{ refresh: []; locate: [id: number] }>();
 const section = ref(props.initial);
-const board = shallowRef<Model["Leaderboard"]>({ countries: [], alliances: [], final: false });
+const timelapseOpen = ref(false);
+const board = shallowRef<Leaderboard>({ countries: [], alliances: [], final: false });
 const council = shallowRef<Model["Council"]>();
 const relations = shallowRef<Model["Relations"]>({ alliances: [], pacts: [], invitations: [] });
 const contracts = shallowRef<Model["ContractList"]["items"]>([]);
@@ -39,7 +50,7 @@ async function refresh() {
   const counter = ++version;
   try {
     const [rank, rel, team, trade] = await Promise.all([
-      request<Model["Leaderboard"]>("/ranking"),
+      request<Leaderboard>("/ranking"),
       request<Model["Relations"]>("/diplomacy"),
       props.state.country ? request<Model["Council"]>("/country/council") : undefined,
       props.state.country ? request<Model["ContractList"]>("/market/contracts") : undefined,
@@ -175,6 +186,15 @@ const menu = computed(() => [
           Финал сезона — на день <b>{{ state.seasonEndTick }}</b> (осталось
           {{ Math.max(0, state.seasonEndTick - state.tick) }} дн.).
         </p>
+        <button
+          v-if="state.tick >= 1 || board.final"
+          type="button"
+          class="light"
+          style="width: 100%; margin-bottom: 10px;"
+          @click="timelapseOpen = true"
+        >
+          <Film :size="16" />Смотреть таймлапс карты
+        </button>
         <p v-if="!board.countries.length">Пока никто не основал город.</p>
         <button
           type="button"
@@ -185,17 +205,32 @@ const menu = computed(() => [
           @click="emit('locate', c.capitalId)"
         >
           <b>{{ c.rank }}</b><i class="banner" :style="{ background: c.color }" /><span
-            >{{ c.name
-            }}<small>{{
-              c.underground ? "Подполье" : `${c.lands} зем. · ${c.people} жит. · ${c.levels} иссл.`
+            >{{ c.name }}<em v-if="c.isBot" class="bot-tag">БОТ</em
+            ><small>{{
+              c.underground
+                ? "Подполье"
+                : `${c.lands} зем.${c.hubs ? ` (${c.hubs} уз.)` : ""} · ${c.people} жит. · ${c.levels} иссл.`
             }}</small></span
           ><b>{{ c.points }}</b>
         </button>
+        <template v-if="board.nominations?.length">
+          <h2>Номинации сезона</h2>
+          <div v-for="n in board.nominations" :key="n.title" class="entry row">
+            <span>
+              <i class="banner" :style="{ background: n.color, marginRight: '8px' }" />
+              <b>{{ n.title }}</b>
+              <small style="display: block;">{{ n.countryName }}</small>
+            </span>
+            <b>{{ n.value }}</b>
+          </div>
+        </template>
         <h2 v-if="board.alliances.length">Альянсы</h2>
         <p class="row" v-for="a in board.alliances" :key="a.id">
           {{ a.rank }}. {{ a.name }} <b>{{ a.points }}</b>
         </p>
-        <small>100 за землю, 10 за жителя, 25 за постройку и 50 за исследование.</small>
+        <small
+          >150 за землю (300 за Великий узел), 75 за исследование, 20 за здание и 5 за жителя.</small
+        >
       </template>
       <template v-else-if="section === 'События'">
         <p v-if="state.event">{{ events[state.event] }} до конца дня {{ state.eventUntil }}</p>
@@ -230,4 +265,5 @@ const menu = computed(() => [
       Подтвердить
     </button></GameDialog
   >
+  <TimelapseModal v-if="timelapseOpen" :provinces="state.provinces" @close="timelapseOpen = false" />
 </template>

@@ -26,6 +26,11 @@ const t = ref<Model["Order"]>({ side: "buy", resource: "food", quantity: 10 });
 const unitPrice = computed(() =>
   t.value.resource === "food" ? prices.value.food : prices.value.industry,
 );
+const worldBuyUnit = computed(() => Math.ceil((unitPrice.value * 135) / 100));
+const worldSellUnit = computed(() => Math.max(1, Math.floor((unitPrice.value * 65) / 100)));
+const worldTotal = computed(
+  () => t.value.quantity * (t.value.side === "buy" ? worldBuyUnit.value : worldSellUnit.value),
+);
 const total = computed(() => t.value.quantity * unitPrice.value);
 const fee = computed(() => Math.ceil(total.value * 0.05));
 async function load() {
@@ -44,6 +49,19 @@ async function submit(id?: number) {
   try {
     if (id) await command(`/market/orders/${id}/decision`, { action: "cancel" });
     else await command("/market/orders", t.value);
+    emit("refresh");
+  } catch (e) {
+    error.value = String((e as Error).message);
+  } finally {
+    busy.value = false;
+  }
+}
+async function submitInstant() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    await command("/market/instant", t.value);
     emit("refresh");
   } catch (e) {
     error.value = String((e as Error).message);
@@ -79,6 +97,19 @@ watch(() => props.country, load, { immediate: true });
     <p v-if="t.side === 'sell'">После комиссии 5% вы получите {{ amount(total - fee) }} золота.</p>
     <p v-else>В резерв уйдёт {{ amount(total) }} золота.</p>
     <button type="submit" class="primary" :disabled="busy || paused">Разместить заявку</button>
+    <button
+      type="button"
+      class="light"
+      :disabled="busy || paused"
+      style="margin-top: 8px; width: 100%;"
+      @click="submitInstant"
+    >
+      {{
+        t.side === "buy"
+          ? `Купить сразу на мировом рынке (${amount(worldTotal)} зол.)`
+          : `Продать сразу на мировой рынок (${amount(worldTotal)} зол.)`
+      }}
+    </button>
   </form>
   <p v-if="error" role="alert">{{ error }}</p>
   <h2 class="row">Открытые заявки <button type="button" @click="load">Обновить</button></h2>
@@ -96,7 +127,8 @@ watch(() => props.country, load, { immediate: true });
     </button>
   </div>
   <p class="hint">
-    Лимит покупок и продаж за 8 дней составит 300 золота вместе с резервами. Объёмы встречных заявок
-    должны совпадать. Через 8 дней неиспользованный резерв вернётся.
+    Лимит оборота за 8 дней — 300 золота (включая резервы и мировой рынок). Встречные заявки игроков
+    сводятся автоматически, в том числе <b>частично</b>. Мировой рынок работает мгновенно со спредом
+    ±35%, если в стакане пусто. Через 8 дней неиспользованный резерв вернётся.
   </p>
 </template>

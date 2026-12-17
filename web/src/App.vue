@@ -105,6 +105,7 @@ const modifier = {
   ore_ridge: "Рудный хребет. Заводы +40%, рост населения −15%.",
   chernozem: "Чернозём. Фермы дают ещё на 40% больше.",
   trade_hub: "Торговый узел. Банки +30%, ещё один маршрут.",
+  grand_hub: "Великий узел. Банки +25% и 300 очков сезона вместо 150.",
 };
 const catalog = {
   bank: [Landmark, "Банк", "+25 золота в день"],
@@ -223,6 +224,9 @@ function policy() {
 }
 function citizenAction(kind: "work" | "festival" | "mobilize") {
   run(() => command("/country/citizen-action", { kind }));
+}
+function toggleReady() {
+  run(() => command("/country/ready", {}));
 }
 watch(selected, () => {
   error.value = "";
@@ -395,6 +399,11 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
     @create="view = 'create'"
     @wiki="wiki = true"
     @logout="logout"
+    @toggle-notify="
+      (v: boolean) => {
+        if (me) me = { ...me, notifyDm: v };
+      }
+    "
     @clear-invite="
       inviteRoomCode = '';
       syncRoomUrl('');
@@ -488,6 +497,25 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
         <div :key="tab" class="tab-body">
           <button type="button" class="pause-note" v-if="state.final" @click="showSection('Рейтинг')">
             Сезон завершён · Итоговый рейтинг
+          </button>
+          <button
+            v-else-if="
+              !locked &&
+              country &&
+              state.ready &&
+              state.ready.total > 0 &&
+              !state.tech?.underground &&
+              state.role !== 'citizen'
+            "
+            type="button"
+            class="ready-banner"
+            :class="{ active: state.ready.ready }"
+            :disabled="busy"
+            @click="toggleReady"
+          >
+            <Check :size="15" />
+            <span>{{ state.ready.ready ? "Вы готовы к расчёту" : "Я готов к расчёту дня" }}</span>
+            <b>{{ state.ready.count }}/{{ state.ready.total }}</b>
           </button>
           <p v-else-if="locked" class="pause-note">
             {{
@@ -736,6 +764,33 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
               <p v-else class="hint">
                 Личное действие на сегодня выполнено — обновится после следующего расчёта.
               </p>
+            </template>
+            <template v-if="state.forecast && !state.final && !state.tech?.underground">
+              <h2>Прогноз на день {{ state.tick + 1 }}</h2>
+              <p v-if="state.forecast.starving" role="alert">Еды не хватит — начнётся голод!</p>
+              <p v-if="state.forecast.shortage" role="alert">
+                Не хватит промышленности — техника и ПВО отключатся.
+              </p>
+              <div class="ledger forecast">
+                <div class="row">
+                  <span>Золото</span>
+                  <b :class="{ neg: state.forecast.goldDelta < 0 }">{{
+                    amount(state.forecast.goldDelta, true)
+                  }}</b>
+                </div>
+                <div class="row">
+                  <span>Провизия</span>
+                  <b :class="{ neg: state.forecast.foodDelta < 0 }">{{
+                    amount(state.forecast.foodDelta, true)
+                  }}</b>
+                </div>
+                <div class="row">
+                  <span>Промышленность</span>
+                  <b :class="{ neg: state.forecast.industryDelta < 0 }">{{
+                    amount(state.forecast.industryDelta, true)
+                  }}</b>
+                </div>
+              </div>
             </template>
             <template v-if="report">
               <h2>Итоги дня {{ report.tick }}</h2>

@@ -146,16 +146,35 @@ function draw() {
 
     // Special modifier indicator
     if (p.modifier && p.modifier !== "none") {
-      ctx.beginPath();
-      const r = Math.max(3.5, 5 / Math.sqrt(scale));
-      ctx.arc(p.center.x, p.center.y, r, 0, Math.PI * 2);
-      if (p.modifier === "chernozem") ctx.fillStyle = "#3f7d4d";
-      else if (p.modifier === "ore_ridge") ctx.fillStyle = "#8a5a3b";
-      else ctx.fillStyle = "#c98b1e";
-      ctx.fill();
-      ctx.strokeStyle = "#faf8ef";
-      ctx.lineWidth = Math.max(0.8, 1 / scale);
-      ctx.stroke();
+      if (p.modifier === "grand_hub") {
+        const r = Math.max(6, 8.5 / Math.sqrt(scale));
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const ang = (i * Math.PI) / 4 - Math.PI / 2;
+          const rad = i % 2 === 0 ? r : r * 0.45;
+          const px = p.center.x + Math.cos(ang) * rad;
+          const py = p.center.y + Math.sin(ang) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = "#f4c042";
+        ctx.fill();
+        ctx.strokeStyle = "#4d2f0c";
+        ctx.lineWidth = Math.max(1, 1.4 / scale);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        const r = Math.max(3.5, 5 / Math.sqrt(scale));
+        ctx.arc(p.center.x, p.center.y, r, 0, Math.PI * 2);
+        if (p.modifier === "chernozem") ctx.fillStyle = "#3f7d4d";
+        else if (p.modifier === "ore_ridge") ctx.fillStyle = "#8a5a3b";
+        else ctx.fillStyle = "#c98b1e";
+        ctx.fill();
+        ctx.strokeStyle = "#faf8ef";
+        ctx.lineWidth = Math.max(0.8, 1 / scale);
+        ctx.stroke();
+      }
     }
   }
 
@@ -292,6 +311,7 @@ onUnmounted(() => {
       <span><i class="dot chernozem" />Чернозём</span>
       <span><i class="dot ore" />Рудный хребет</span>
       <span><i class="dot trade" />Торговый узел</span>
+      <span><i class="dot grand" />Великий узел</span>
       <span><i class="line river" />Река</span>
     </div>
   </div>
@@ -384,6 +404,12 @@ canvas:active {
 }
 .dot.trade {
   background: #c98b1e;
+}
+.dot.grand {
+  background: #f4c042;
+  border: 1.5px solid #4d2f0c;
+  transform: rotate(45deg);
+  border-radius: 1px;
 }
 .line.river {
   width: 14px;

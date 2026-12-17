@@ -26,6 +26,7 @@ type Stats struct {
 	Plains    int `json:"plains"`
 	Rivers    int `json:"rivers"`
 	Special   int `json:"special"`
+	GrandHubs int `json:"grandHubs,omitempty"`
 }
 
 func DefaultConfig() Config {
@@ -432,5 +433,64 @@ func GenerateWithConfig(cfg Config) (Map, Stats) {
 			Polygon:  poly,
 		})
 	}
+
+	// Place 1–3 Grand Hubs ("Великие узлы") near the center as strategic points of interest.
+	hubTarget := 1
+	if len(m.Provinces) >= 150 {
+		hubTarget = 3
+	} else if len(m.Provinces) >= 60 {
+		hubTarget = 2
+	}
+	var sumX, sumY float64
+	for _, p := range m.Provinces {
+		sumX += p.Center.X
+		sumY += p.Center.Y
+	}
+	cx, cy := sumX/float64(len(m.Provinces)), sumY/float64(len(m.Provinces))
+	deg := make([]int, len(m.Provinces)+1)
+	for _, b := range m.Borders {
+		deg[b.A]++
+		deg[b.B]++
+	}
+	cands := make([]int, len(m.Provinces))
+	for i := range cands {
+		cands[i] = i
+	}
+	sort.Slice(cands, func(i, j int) bool {
+		pi, pj := m.Provinces[cands[i]], m.Provinces[cands[j]]
+		di := math.Hypot(pi.Center.X-cx, pi.Center.Y-cy)
+		dj := math.Hypot(pj.Center.X-cx, pj.Center.Y-cy)
+		if (deg[pi.ID] >= 3) != (deg[pj.ID] >= 3) {
+			return deg[pi.ID] >= 3
+		}
+		return di < dj
+	})
+	chosen := make([]int, 0, hubTarget)
+	for _, idx := range cands {
+		if len(chosen) >= hubTarget {
+			break
+		}
+		pi := m.Provinces[idx]
+		tooClose := false
+		for _, prev := range chosen {
+			pp := m.Provinces[prev]
+			if math.Hypot(pi.Center.X-pp.Center.X, pi.Center.Y-pp.Center.Y) < 180 {
+				tooClose = true
+				break
+			}
+		}
+		if tooClose {
+			continue
+		}
+		chosen = append(chosen, idx)
+	}
+	for _, idx := range chosen {
+		if m.Provinces[idx].Modifier == "none" {
+			stats.Special++
+		}
+		m.Provinces[idx].Modifier = "grand_hub"
+		stats.GrandHubs++
+	}
+
 	return m, stats
 }

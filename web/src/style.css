@@ -1532,3 +1532,59 @@ button:not(:disabled, :where(.grip)):active {
   text-underline-offset: 4px;
   margin-top: 12px;
 }
+
+.ready-banner {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 12px;
+  margin-bottom: 10px;
+  border-radius: 9px;
+  border: 1px solid #163c4128;
+  background: #f1eee0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ready-banner span {
+  flex: 1;
+  text-align: left;
+}
+.ready-banner b {
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #163c4116;
+}
+.ready-banner.active {
+  background: #dff3ea;
+  border-color: #1e7a64;
+  color: #0e4a3c;
+}
+.ready-banner.active b {
+  background: #1e7a64;
+  color: #faf8ef;
+}
+.ledger.forecast {
+  background: #eef6f4;
+  border-left: 3px solid #2b6f75;
+}
+.ledger.forecast b.neg {
+  color: #a63429;
+}
+.bot-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: #163c411a;
+  color: #163c41;
+  vertical-align: middle;
+}

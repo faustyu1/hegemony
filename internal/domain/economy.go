@@ -89,7 +89,9 @@ func TaxPenalty(rate int64) int64 {
 func Advance(tick int64, c *Country, lands []Land, e Effects) {
 	before := *c
 	r := &Report{Tick: tick, Coop: e.ActiveOthers * 1500}
-	efficiency := 100 - e.Penalty(len(lands))
+	pen := e.Penalty(len(lands))
+	efficiency := 100 - pen
+	farmEfficiency := 100 - pen/2
 	crisis := factor(c.Happiness < 3500, 75)
 	minister := factor(e.Economist, 110)
 	boom := factor(e.Boom, 125)
@@ -107,9 +109,9 @@ func Advance(tick int64, c *Country, lands []Land, e Effects) {
 				if e.Economy >= 2 {
 					base += 500
 				}
-				r.Banks += product(base, factor(p.Modifier == "trade_hub", 130), minister, boom, efficiency)
+				r.Banks += product(base, factor(p.Modifier == "trade_hub", 130), factor(p.Modifier == "grand_hub", 125), minister, boom, efficiency)
 			case "farm":
-				c.Food += product(3500, factor(p.Terrain == "plains", 115), factor(p.Modifier == "chernozem", 140), factor(e.Economy >= 1, 115), crisis, factor(e.Drought, 70))
+				c.Food += product(3500, factor(p.Terrain == "plains", 115), factor(p.Modifier == "chernozem", 140), factor(e.Economy >= 1, 115), crisis, factor(e.Drought, 70), farmEfficiency)
 			case "factory":
 				c.Industry += product(2000, factor(p.Modifier == "ore_ridge", 140), factor(e.Economy >= 3, 120), minister, crisis, efficiency)
 				r.Maintenance += 500

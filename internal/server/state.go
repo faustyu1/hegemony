@@ -45,6 +45,12 @@ type visible struct {
 	Offers     []domain.Offer `json:"offers,omitempty"`
 }
 
+type readyState struct {
+	Ready bool `json:"ready"`
+	Count int  `json:"count"`
+	Total int  `json:"total"`
+}
+
 type state struct {
 	WebSession       bool             `json:"webSession,omitempty"`
 	BotName          string           `json:"botName,omitempty"`
@@ -55,6 +61,8 @@ type state struct {
 	Final            bool             `json:"final"`
 	SeasonEndTick    int64            `json:"seasonEndTick"`
 	CanCitizenAction bool             `json:"canCitizenAction,omitempty"`
+	Forecast         *domain.Report   `json:"forecast,omitempty"`
+	Ready            *readyState      `json:"ready,omitempty"`
 	Event            string           `json:"event"`
 	EventUntil       int64            `json:"eventUntil"`
 	Tech             *progress        `json:"tech,omitempty"`
@@ -188,6 +196,17 @@ func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state,
 		if err := ruins.Err(); err != nil {
 			return err
 		}
+		if !out.Final {
+			var rs readyState
+			var myReadyTick int64
+			if err := tx.QueryRow(ctx, `SELECT count(*)::int, count(*) FILTER (WHERE ready_tick=$1)::int,
+				coalesce((SELECT ready_tick FROM countries WHERE id=$2),0)
+				FROM countries WHERE archived_at IS NULL AND NOT underground AND NOT is_bot`, out.Tick+1, id).Scan(&rs.Total, &rs.Count, &myReadyTick); err == nil {
+				rs.Ready = id > 0 && myReadyTick == out.Tick+1
+				out.Ready = &rs
+			}
+		}
+		var ownLands []domain.Land
 		rows, err := tx.Query(ctx, `SELECT p.id,coalesce(p.country_id,0),coalesce(c.name,''),coalesce(c.color,''),coalesce(c.flag,''),coalesce(c.capital_id=p.id,false),p.population,p.soldiers,p.tanks,p.cruisers,p.moved,p.buildings,p.radiation,coalesce(k.country_id,0),allied($1,p.country_id),
  EXISTS(SELECT FROM neighbors n JOIN provinces v ON v.id=n.dst WHERE n.src=p.id AND (v.country_id=$1 OR allied($1,v.country_id))),
  coalesce((SELECT sum(units[1]+units[2]+units[3]) FROM groups_abroad WHERE province=p.id),0)
@@ -234,13 +253,36 @@ func (s *Server) snapshot(ctx context.Context, actor int64, active bool) (state,
 				land.Terrain = p.Terrain
 				ready := units{max(0, land.Soldiers-moved[0]), max(0, land.Tanks-moved[1]), max(0, land.Cruisers-moved[2])}
 				p.Ready = &ready
-				if p.Radiation == 0 && (out.Role == "owner" || out.Role == "minister_economy") {
-					p.Offers = land.Offers(out.Country.Gold, out.Tech.effects())
+				if p.Radiation == 0 {
+					if out.Role == "owner" || out.Role == "minister_economy" {
+						p.Offers = land.Offers(out.Country.Gold, out.Tech.effects())
+					}
+					land.Modifier = p.Modifier
+					ownLands = append(ownLands, land)
 				}
 			}
 			out.Provinces[land.ID-1] = p
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if id > 0 && out.Country != nil && out.Tech != nil && !out.Tech.Underground && !out.Final {
+			g := turn{s: s, ctx: ctx, tx: tx, out: &receipt{Tick: out.Tick + 1}, now: now}
+			if e, eerr := g.effects(id); eerr == nil {
+				_ = tx.QueryRow(ctx, `SELECT count(*)::bigint FROM pacts WHERE kind='trade_route' AND active AND working AND $1 IN (a,b)`, id).Scan(&e.Routes)
+				var subLimit, allianceID int64
+				if tx.QueryRow(ctx, `SELECT coalesce(sum(cardinality(array_positions(buildings,'barracks'))*500),0),coalesce(max(alliance_id),0) FROM provinces JOIN allies USING(country_id) WHERE country_id=$1 AND radiation=0 AND EXISTS(SELECT FROM pacts WHERE $1 IN(a,b) AND kind='war' AND active)`, id).Scan(&subLimit, &allianceID) == nil && subLimit > 0 {
+					var pool int64
+					_ = tx.QueryRow(ctx, `SELECT coalesce(sum(amount),0)::bigint FROM deposits WHERE alliance_id=$1`, allianceID).Scan(&pool)
+					e.Subsidy = min(subLimit, pool)
+				}
+				simC := *out.Country
+				simLands := append([]domain.Land(nil), ownLands...)
+				domain.Advance(out.Tick+1, &simC, simLands, e)
+				out.Forecast = simC.Report
+			}
+		}
+		return nil
 	})
 	return out, err
 }

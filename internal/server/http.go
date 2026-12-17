@@ -87,6 +87,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Lobby & room management routes.
 	mux.HandleFunc("GET /api/v1/me", s.jsonEndpoint(s.handleMe))
+	mux.HandleFunc("PUT /api/v1/me/notifications", s.jsonEndpoint(s.handleMeNotifications))
 	mux.HandleFunc("GET /api/v1/admin/rooms", s.jsonEndpoint(s.handleAdminRooms))
 	mux.HandleFunc("GET /api/v1/showcase-maps", s.jsonEndpoint(s.handleShowcaseMaps))
 	mux.HandleFunc("GET /api/v1/rooms", s.jsonEndpoint(s.handleRoomsList))
@@ -115,7 +116,9 @@ func (s *Server) Handler() http.Handler {
 		"PUT /country/policy":                  "policy",
 		"GET /market/orders":                   "orders",
 		"POST /market/orders":                  "order",
+		"POST /market/instant":                 "instant_trade",
 		"POST /market/orders/{id}/decision":    "cancel",
+		"POST /country/ready":                  "ready",
 	}
 	for route, name := range campaignRoutes {
 		routes[route] = name
@@ -222,6 +225,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, action string) (
 		}
 	}
 	result, err := s.execute(ctx, cmd)
+	if err == nil && action == "ready" {
+		s.maybeAdvanceOnReady(ctx, result.Tick)
+	}
 	if err == nil && result.Invite != nil {
 		return result.Invite, nil
 	}

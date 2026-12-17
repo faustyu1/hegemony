@@ -202,36 +202,122 @@ func place(ctx context.Context, tx pgx.Tx, id int64, raw []byte, result *receipt
 	if err != nil {
 		return err
 	}
-	var match, other, matchPrice int64
-	err = tx.QueryRow(ctx, `SELECT id,country_id,CASE WHEN unit_price>0 THEN unit_price WHEN resource='food' THEN 100 ELSE 300 END FROM market_orders WHERE status='open' AND country_id<>$1 AND side<>$2
-  AND resource=$3 AND quantity=$4 AND NOT pact(country_id,$1,'war') ORDER BY id LIMIT 1 FOR UPDATE`, id, t.Side, t.Resource, t.Quantity).Scan(&match, &other, &matchPrice)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
+	remaining := t.Quantity
+	rows, err := tx.Query(ctx, `SELECT id,country_id,quantity,CASE WHEN unit_price>0 THEN unit_price WHEN resource='food' THEN 100 ELSE 300 END FROM market_orders WHERE status='open' AND country_id<>$1 AND side<>$2
+  AND resource=$3 AND NOT pact(country_id,$1,'war') ORDER BY id FOR UPDATE`, id, t.Side, t.Resource)
 	if err != nil {
 		return err
 	}
-	buyer, seller := id, other
-	buyerReservedPrice := unitPrice
-	if t.Side == "sell" {
-		buyer, seller = seller, buyer
-		buyerReservedPrice = matchPrice
+	type counter struct {
+		id, other, qty, price int64
 	}
-	// Settle at the buyer's locked reserve price so reserved gold always matches payout + fee exactly.
-	g, f, i = t.amountsWith(buyerReservedPrice)
-	fee := (g*5 + 99) / 100
+	matches, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (counter, error) {
+		var m counter
+		err := row.Scan(&m.id, &m.other, &m.qty, &m.price)
+		return m, err
+	})
+	if err != nil {
+		return err
+	}
+	if len(matches) == 0 {
+		return nil
+	}
 	if _, err = tx.Exec(ctx, "SELECT set_config('game.reason','settlement',true)"); err != nil {
 		return err
 	}
-	if err = change(ctx, tx, buyer, 0, f, i); err != nil {
+	for _, m := range matches {
+		if remaining <= 0 {
+			break
+		}
+		fillQty := min(remaining, m.qty)
+		buyer, seller := id, m.other
+		buyerReservedPrice := unitPrice
+		if t.Side == "sell" {
+			buyer, seller = seller, buyer
+			buyerReservedPrice = m.price
+		}
+		fillTerms := terms{Side: t.Side, Resource: t.Resource, Quantity: fillQty}
+		fg, ff, fi := fillTerms.amountsWith(buyerReservedPrice)
+		fee := (fg*5 + 99) / 100
+		if err = change(ctx, tx, buyer, 0, ff, fi); err != nil {
+			return err
+		}
+		if err = change(ctx, tx, seller, fg-fee, 0, 0); err != nil {
+			return err
+		}
+		if fillQty == m.qty {
+			if _, err = tx.Exec(ctx, "UPDATE market_orders SET status='filled' WHERE id=$1", m.id); err != nil {
+				return err
+			}
+		} else {
+			if _, err = tx.Exec(ctx, "UPDATE market_orders SET quantity=quantity-$2 WHERE id=$1", m.id, fillQty); err != nil {
+				return err
+			}
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO events(kind,source,target,gold,food,industry,fee) VALUES('trade',$1,$2,$3,$4,$5,$6)`, buyer, seller, fg, ff, fi, fee); err != nil {
+			return err
+		}
+		remaining -= fillQty
+	}
+	if remaining == 0 {
+		_, err = tx.Exec(ctx, "UPDATE market_orders SET status='filled' WHERE id=$1", result.ID)
+	} else if remaining != t.Quantity {
+		_, err = tx.Exec(ctx, "UPDATE market_orders SET quantity=$2 WHERE id=$1", result.ID, remaining)
+	}
+	return err
+}
+
+// instantTrade executes an immediate order against the world market at a ±35% spread.
+func instantTrade(ctx context.Context, tx pgx.Tx, id int64, raw []byte, result *receipt) error {
+	var t terms
+	if !decode(raw, &t) || t.Quantity < 1 || t.Quantity > 100 || (t.Side != "sell" && t.Side != "buy") || (t.Resource != "food" && t.Resource != "industry") {
+		return invalid
+	}
+	c, err := country(ctx, tx, id)
+	if err != nil {
 		return err
 	}
-	if err = change(ctx, tx, seller, g-fee, 0, 0); err != nil {
+	if c.Quarantine > 0 {
+		return problem{"quarantine", "Торговля доступна после четырёх игровых дней.", 409}
+	}
+	var turnover int64
+	if err = tx.QueryRow(ctx, "SELECT turnover($1,$2)", id, result.Tick).Scan(&turnover); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, "UPDATE market_orders SET status='filled' WHERE id IN ($1,$2)", match, result.ID); err != nil {
+	quote, err := currentPrices(ctx, tx)
+	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO events(kind,source,target,gold,food,industry,fee) VALUES('trade',$1,$2,$3,$4,$5,$6)`, buyer, seller, g, f, i, fee)
+	basePrice := quote.Industry
+	if t.Resource == "food" {
+		basePrice = quote.Food
+	}
+	var unitPrice int64
+	if t.Side == "buy" {
+		unitPrice = (basePrice*135 + 99) / 100
+	} else {
+		unitPrice = basePrice * 65 / 100
+	}
+	if unitPrice < 1 {
+		unitPrice = 1
+	}
+	g, f, i := t.amountsWith(unitPrice)
+	if g+turnover > 30000 {
+		return problem{"turnover_limit", "Лимит биржи за восемь дней — 300 золота. Уменьшите объём или отмените открытые заявки.", 409}
+	}
+	if _, err = tx.Exec(ctx, "SELECT set_config('game.reason','world_trade',true)"); err != nil {
+		return err
+	}
+	if t.Side == "buy" {
+		if err = change(ctx, tx, id, -g, f, i); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO events(kind,source,target,gold,food,industry,fee) VALUES('world_trade',$1,NULL,$2,$3,$4,0)`, id, g, f, i)
+		return err
+	}
+	if err = change(ctx, tx, id, g, -f, -i); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO events(kind,source,target,gold,food,industry,fee) VALUES('world_trade',NULL,$1,$2,$3,$4,0)`, id, g, f, i)
 	return err
 }

@@ -1999,6 +1999,7 @@ components:
           - chernozem
           - ore_ridge
           - trade_hub
+          - grand_hub
         center:
           $ref: '#/components/schemas/Point'
         polygon:

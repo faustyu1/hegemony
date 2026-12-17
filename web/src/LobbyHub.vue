@@ -2,6 +2,8 @@
 import {
   Activity,
   ArrowRight,
+  Bell,
+  BellOff,
   BookOpen,
   ChevronDown,
   ChevronUp,
@@ -33,6 +35,7 @@ import {
   type MeProfile,
   type RoomSummary,
   type ServerStats,
+  updateNotifications,
 } from "./api";
 
 const props = defineProps<{
@@ -46,6 +49,7 @@ const emit = defineEmits<{
   wiki: [];
   logout: [];
   clearInvite: [];
+  toggleNotify: [enabled: boolean];
 }>();
 
 const myRooms = ref<RoomSummary[]>([]);
@@ -64,6 +68,21 @@ const adminStatsOpen = ref(false);
 const adminRooms = ref<RoomSummary[]>([]);
 const fileInput = ref<HTMLInputElement>();
 const importing = ref(false);
+const notifyBusy = ref(false);
+
+async function toggleNotify() {
+  if (notifyBusy.value) return;
+  notifyBusy.value = true;
+  try {
+    const next = !(props.me.notifyDm ?? true);
+    const res = await updateNotifications(next);
+    emit("toggleNotify", res.notifyDm);
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : "Не удалось обновить уведомления.";
+  } finally {
+    notifyBusy.value = false;
+  }
+}
 
 function formatUptime(sec: number): string {
   const h = Math.floor(sec / 3600);
@@ -227,6 +246,18 @@ onMounted(async () => {
       </div>
       <div class="hub-right">
         <span class="player-pill">{{ me.displayName }}</span>
+        <button
+          v-if="me.hasTelegram || me.botName"
+          type="button"
+          class="ghost-btn"
+          :disabled="notifyBusy"
+          :title="(me.notifyDm ?? true) ? 'Уведомления в Telegram: вкл' : 'Уведомления в Telegram: выкл'"
+          aria-label="Уведомления в Telegram"
+          @click="toggleNotify"
+        >
+          <Bell v-if="me.notifyDm ?? true" :size="16" /><BellOff v-else :size="16" />
+          <span class="btn-label">{{ (me.notifyDm ?? true) ? "ЛС вкл" : "ЛС выкл" }}</span>
+        </button>
         <button
           v-if="me.isAdmin"
           type="button"

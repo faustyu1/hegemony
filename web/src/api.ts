@@ -1,12 +1,42 @@
 import type { components } from "./schema";
 export type Model = components["schemas"];
 export type Province = Model["Province"];
+export type ReadyState = {
+  ready: boolean;
+  count: number;
+  total: number;
+};
+
+export type Nomination = {
+  title: string;
+  countryName: string;
+  color: string;
+  value: string;
+};
+
+export type RankedCountry = Model["Leaderboard"]["countries"][number] & {
+  isBot?: boolean;
+  hubs?: number;
+};
+
+export type Leaderboard = Omit<Model["Leaderboard"], "countries"> & {
+  countries: RankedCountry[];
+  nominations?: Nomination[];
+};
+
+export type TimelapseData = {
+  frames: { tick: number; owners: number[] }[];
+  countries: Record<string, { name: string; color: string }>;
+};
+
 export type State = Model["State"] & {
   roomName?: string;
   isHost?: boolean;
   isAdmin?: boolean;
   seasonEndTick?: number;
   canCitizenAction?: boolean;
+  forecast?: Model["Report"];
+  ready?: ReadyState;
   worldNews?: { id: number; tick: number; body: string }[];
 };
 export type MarketList = Model["OrderList"] & {
@@ -33,6 +63,7 @@ export interface MapStats {
   plains: number;
   rivers: number;
   special: number;
+  grandHubs?: number;
 }
 
 export interface WorldPoint {
@@ -71,6 +102,7 @@ export interface RoomSummary {
   hostName: string;
   playersCount: number;
   maxPlayers: number;
+  botsCount?: number;
   allowLateJoin: boolean;
   seasonDays: number;
   tickIntervalMinutes: number;
@@ -102,12 +134,15 @@ export interface MeProfile {
   webSession: boolean;
   botName?: string;
   isAdmin?: boolean;
+  notifyDm?: boolean;
+  hasTelegram?: boolean;
 }
 
 export interface RoomConfigInput {
   name: string;
   visibility: "public" | "private";
   maxPlayers: number;
+  botsCount?: number;
   allowLateJoin: boolean;
   seasonDays: number;
   tickIntervalMinutes: number;
@@ -148,7 +183,7 @@ function scopedPath(path: string): string {
     path.startsWith("/rooms") ||
     path.startsWith("/admin/rooms") ||
     path.startsWith("/maps/") ||
-    path === "/me" ||
+    path.startsWith("/me") ||
     path.startsWith("/auth/")
   ) {
     return path;
@@ -202,6 +237,7 @@ export type Commands = {
   "/pacts": Model["PactRequest"];
   [key: `/pacts/${number}/decision`]: Model["ReviewPactRequest"];
   "/market/orders": Model["Order"];
+  "/market/instant": Model["Order"];
   [key: `/market/orders/${number}/decision`]: Model["SettleOrderRequest"];
   "/market/contracts": Model["Contract"];
   [key: `/market/contracts/${number}/decision`]: Model["SettleContractRequest"];
@@ -209,6 +245,7 @@ export type Commands = {
   "/country/messages": Model["MessageRequest"];
   [key: `/country/messages/${number}/vote`]: Model["VoteRequest"];
   "/country/citizen-action": { kind: "work" | "festival" | "mobilize" };
+  "/country/ready": Record<string, never>;
 };
 
 export function command<P extends keyof Commands>(path: P, data: Commands[P]) {
@@ -243,6 +280,18 @@ export class AuthRequired extends Error {}
 
 export async function fetchMe(): Promise<MeProfile> {
   return request<MeProfile>("/me");
+}
+
+export async function updateNotifications(notifyDm: boolean): Promise<{ notifyDm: boolean }> {
+  return request<{ notifyDm: boolean }>("/me/notifications", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ notifyDm }),
+  });
+}
+
+export async function fetchTimelapse(): Promise<TimelapseData> {
+  return request<TimelapseData>("/timelapse");
 }
 
 export type ServerStats = {

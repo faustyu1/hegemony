@@ -905,7 +905,7 @@ export interface components {
             /** @enum {string} */
             terrain: "plains" | "hills" | "coast";
             /** @enum {string} */
-            modifier: "none" | "chernozem" | "ore_ridge" | "trade_hub";
+            modifier: "none" | "chernozem" | "ore_ridge" | "trade_hub" | "grand_hub";
             center: components["schemas"]["Point"];
             polygon: components["schemas"]["Point"][];
             canFound: boolean;

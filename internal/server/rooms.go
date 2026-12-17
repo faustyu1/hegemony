@@ -158,6 +158,7 @@ type roomSummary struct {
 	HostName            string       `json:"hostName"`
 	PlayersCount        int          `json:"playersCount"`
 	MaxPlayers          int          `json:"maxPlayers"`
+	BotsCount           int          `json:"botsCount"`
 	AllowLateJoin       bool         `json:"allowLateJoin"`
 	SeasonDays          int          `json:"seasonDays"`
 	TickIntervalMinutes int          `json:"tickIntervalMinutes"`
@@ -188,6 +189,7 @@ type roomConfigInput struct {
 	Name                string        `json:"name"`
 	Visibility          string        `json:"visibility"`
 	MaxPlayers          int           `json:"maxPlayers"`
+	BotsCount           *int          `json:"botsCount"`
 	AllowLateJoin       *bool         `json:"allowLateJoin"`
 	SeasonDays          int           `json:"seasonDays"`
 	TickIntervalMinutes int           `json:"tickIntervalMinutes"`
@@ -234,14 +236,36 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	var displayName string
-	_ = s.Pool.QueryRow(r.Context(), "SELECT coalesce(display_name,'') FROM public.profiles WHERE id=$1", actor).Scan(&displayName)
+	notifyDM := true
+	_ = s.Pool.QueryRow(r.Context(), "SELECT coalesce(display_name,''), notify_dm FROM profiles WHERE id=$1", actor).Scan(&displayName, &notifyDM)
+	var hasTelegram bool
+	_ = s.Pool.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM player_links WHERE actor=$1)", actor).Scan(&hasTelegram)
 	return map[string]any{
 		"actor":       actor,
 		"displayName": actorLabel(actor, displayName),
 		"webSession":  s.TelegramPlayers && r.Header.Get("X-Telegram-Init-Data") == "",
 		"botName":     s.BotName,
 		"isAdmin":     s.isGlobalAdmin(r.Context(), actor),
+		"notifyDm":    notifyDM,
+		"hasTelegram": hasTelegram,
 	}, nil
+}
+
+func (s *Server) handleMeNotifications(w http.ResponseWriter, r *http.Request) (any, error) {
+	actor, err := s.profile(w, r, true)
+	if err != nil {
+		return nil, err
+	}
+	var in struct {
+		NotifyDM bool `json:"notifyDm"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256)).Decode(&in); err != nil {
+		return nil, invalid
+	}
+	if _, err := s.Pool.Exec(r.Context(), "UPDATE profiles SET notify_dm=$2 WHERE id=$1", actor, in.NotifyDM); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "notifyDm": in.NotifyDM}, nil
 }
 
 func (s *Server) handleMapPreview(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -280,7 +304,7 @@ func (s *Server) handleRoomsList(w http.ResponseWriter, r *http.Request) (any, e
 		SELECT r.id, r.code, r.name, r.visibility, r.status, r.host_actor,
 			coalesce(p.display_name, ''),
 			(SELECT count(*)::int FROM public.room_members rm WHERE rm.room_id = r.id),
-			r.max_players, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
+			r.max_players, r.bots_count, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
 			r.tick, r.revision, r.map_config, r.map_stats,
 			EXISTS(SELECT 1 FROM public.room_members rm WHERE rm.room_id = r.id AND rm.actor = $1),
 			r.created_at
@@ -296,7 +320,7 @@ func (s *Server) handleRoomsList(w http.ResponseWriter, r *http.Request) (any, e
 			var cfgBytes, statsBytes []byte
 			if err := rows.Scan(
 				&item.ID, &item.Code, &item.Name, &item.Visibility, &item.Status, &item.HostActor,
-				&hostName, &item.PlayersCount, &item.MaxPlayers, &item.AllowLateJoin,
+				&hostName, &item.PlayersCount, &item.MaxPlayers, &item.BotsCount, &item.AllowLateJoin,
 				&item.SeasonDays, &item.TickIntervalMinutes, &item.NightPause,
 				&item.Tick, &item.Revision, &cfgBytes, &statsBytes, &item.IsMember, &item.CreatedAt,
 			); err != nil {
@@ -356,7 +380,7 @@ func (s *Server) handleRoomPreviewByCode(w http.ResponseWriter, r *http.Request)
 		SELECT r.id, r.code, r.name, r.visibility, r.status, r.host_actor,
 			coalesce(p.display_name, ''),
 			(SELECT count(*)::int FROM public.room_members rm WHERE rm.room_id = r.id),
-			r.max_players, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
+			r.max_players, r.bots_count, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
 			r.tick, r.revision, r.map_config, r.map_stats,
 			($2 > 0 AND EXISTS(SELECT 1 FROM public.room_members rm WHERE rm.room_id = r.id AND rm.actor = $2)),
 			r.created_at
@@ -364,7 +388,7 @@ func (s *Server) handleRoomPreviewByCode(w http.ResponseWriter, r *http.Request)
 		LEFT JOIN public.profiles p ON p.id = r.host_actor
 		WHERE r.code = $1`, code, actor).Scan(
 		&item.ID, &item.Code, &item.Name, &item.Visibility, &item.Status, &item.HostActor,
-		&hostName, &item.PlayersCount, &item.MaxPlayers, &item.AllowLateJoin,
+		&hostName, &item.PlayersCount, &item.MaxPlayers, &item.BotsCount, &item.AllowLateJoin,
 		&item.SeasonDays, &item.TickIntervalMinutes, &item.NightPause,
 		&item.Tick, &item.Revision, &cfgBytes, &statsBytes, &item.IsMember, &item.CreatedAt,
 	)
@@ -398,7 +422,7 @@ func (s *Server) handleRoomDetail(w http.ResponseWriter, r *http.Request) (any, 
 		SELECT r.id, r.code, r.name, r.visibility, r.status, r.host_actor,
 			coalesce(p.display_name, ''),
 			(SELECT count(*)::int FROM public.room_members rm WHERE rm.room_id = r.id),
-			r.max_players, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
+			r.max_players, r.bots_count, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
 			r.tick, r.revision, r.map_config, r.map_stats, r.map_data,
 			EXISTS(SELECT 1 FROM public.room_members rm WHERE rm.room_id = r.id AND rm.actor = $2),
 			r.created_at
@@ -406,7 +430,7 @@ func (s *Server) handleRoomDetail(w http.ResponseWriter, r *http.Request) (any, 
 		LEFT JOIN public.profiles p ON p.id = r.host_actor
 		WHERE r.code = $1`, code, actor).Scan(
 		&detail.ID, &detail.Code, &detail.Name, &detail.Visibility, &detail.Status, &detail.HostActor,
-		&hostName, &detail.PlayersCount, &detail.MaxPlayers, &detail.AllowLateJoin,
+		&hostName, &detail.PlayersCount, &detail.MaxPlayers, &detail.BotsCount, &detail.AllowLateJoin,
 		&detail.SeasonDays, &detail.TickIntervalMinutes, &detail.NightPause,
 		&detail.Tick, &detail.Revision, &cfgBytes, &statsBytes, &mapBytes, &detail.IsMember, &detail.CreatedAt,
 	)
@@ -486,6 +510,13 @@ func (s *Server) handleRoomCreate(w http.ResponseWriter, r *http.Request) (any, 
 	if maxPlayers < 2 || maxPlayers > 64 {
 		return nil, problem{"invalid", "Количество игроков: от 2 до 64.", 400}
 	}
+	botsCount := 0
+	if in.BotsCount != nil {
+		botsCount = max(0, min(12, *in.BotsCount))
+	}
+	if botsCount >= maxPlayers {
+		botsCount = maxPlayers - 1
+	}
 	allowLate := vis == "public"
 	if in.AllowLateJoin != nil {
 		allowLate = *in.AllowLateJoin
@@ -531,11 +562,11 @@ func (s *Server) handleRoomCreate(w http.ResponseWriter, r *http.Request) (any, 
 		code = generateRoomCode()
 		var roomID int64
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO public.rooms(code, name, visibility, host_actor, max_players, allow_late_join,
+			INSERT INTO public.rooms(code, name, visibility, host_actor, max_players, bots_count, allow_late_join,
 				season_days, tick_interval_minutes, night_pause, map_config, map_stats, map_data)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 			RETURNING id`,
-			code, name, vis, actor, maxPlayers, allowLate,
+			code, name, vis, actor, maxPlayers, botsCount, allowLate,
 			seasonDays, tickMin, nightPause, cfg, stats, m,
 		).Scan(&roomID); err != nil {
 			return err
@@ -568,14 +599,14 @@ func (s *Server) handleRoomUpdate(w http.ResponseWriter, r *http.Request) (any, 
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var status, name, vis string
 		var host int64
-		var maxPlayers, seasonDays, tickMin int
+		var maxPlayers, botsCount, seasonDays, tickMin int
 		var allowLate, nightPause bool
 		var cfgBytes []byte
 		err := tx.QueryRow(ctx, `
-			SELECT id, status, host_actor, name, visibility, max_players, allow_late_join,
+			SELECT id, status, host_actor, name, visibility, max_players, bots_count, allow_late_join,
 				season_days, tick_interval_minutes, night_pause, map_config
 			FROM public.rooms WHERE code=$1 FOR UPDATE`, code).Scan(
-			&roomID, &status, &host, &name, &vis, &maxPlayers, &allowLate,
+			&roomID, &status, &host, &name, &vis, &maxPlayers, &botsCount, &allowLate,
 			&seasonDays, &tickMin, &nightPause, &cfgBytes,
 		)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -602,6 +633,12 @@ func (s *Server) handleRoomUpdate(w http.ResponseWriter, r *http.Request) (any, 
 		if in.MaxPlayers >= 2 && in.MaxPlayers <= 64 {
 			maxPlayers = in.MaxPlayers
 		}
+		if in.BotsCount != nil {
+			botsCount = max(0, min(12, *in.BotsCount))
+		}
+		if botsCount >= maxPlayers {
+			botsCount = maxPlayers - 1
+		}
 		if in.AllowLateJoin != nil {
 			allowLate = *in.AllowLateJoin
 		}
@@ -623,19 +660,19 @@ func (s *Server) handleRoomUpdate(w http.ResponseWriter, r *http.Request) (any, 
 			m, stats := world.GenerateWithConfig(cfg)
 			return tx.QueryRow(ctx, `
 				UPDATE public.rooms
-				SET name=$2, visibility=$3, max_players=$4, allow_late_join=$5,
-					season_days=$6, tick_interval_minutes=$7, night_pause=$8,
-					map_config=$9, map_stats=$10, map_data=$11, revision=revision+1
+				SET name=$2, visibility=$3, max_players=$4, bots_count=$5, allow_late_join=$6,
+					season_days=$7, tick_interval_minutes=$8, night_pause=$9,
+					map_config=$10, map_stats=$11, map_data=$12, revision=revision+1
 				WHERE id=$1 RETURNING revision`,
-				roomID, name, vis, maxPlayers, allowLate, seasonDays, tickMin, nightPause, cfg, stats, m,
+				roomID, name, vis, maxPlayers, botsCount, allowLate, seasonDays, tickMin, nightPause, cfg, stats, m,
 			).Scan(&rev)
 		}
 		return tx.QueryRow(ctx, `
 			UPDATE public.rooms
-			SET name=$2, visibility=$3, max_players=$4, allow_late_join=$5,
-				season_days=$6, tick_interval_minutes=$7, night_pause=$8, revision=revision+1
+			SET name=$2, visibility=$3, max_players=$4, bots_count=$5, allow_late_join=$6,
+				season_days=$7, tick_interval_minutes=$8, night_pause=$9, revision=revision+1
 			WHERE id=$1 RETURNING revision`,
-			roomID, name, vis, maxPlayers, allowLate, seasonDays, tickMin, nightPause,
+			roomID, name, vis, maxPlayers, botsCount, allowLate, seasonDays, tickMin, nightPause,
 		).Scan(&rev)
 	})
 	if err != nil {
@@ -815,13 +852,13 @@ func (s *Server) handleRoomStart(w http.ResponseWriter, r *http.Request) (any, e
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var status string
 		var host int64
-		var seasonDays, tickMin int
+		var seasonDays, tickMin, botsCount int
 		var nightPause bool
 		var mapBytes []byte
 		if err := tx.QueryRow(ctx, `
-			SELECT id, status, host_actor, season_days, tick_interval_minutes, night_pause, map_data
+			SELECT id, status, host_actor, season_days, tick_interval_minutes, night_pause, bots_count, map_data
 			FROM public.rooms WHERE code=$1 FOR UPDATE`, code).Scan(
-			&roomID, &status, &host, &seasonDays, &tickMin, &nightPause, &mapBytes,
+			&roomID, &status, &host, &seasonDays, &tickMin, &nightPause, &botsCount, &mapBytes,
 		); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return problem{"not_found", "Комната не найдена.", 404}
@@ -842,6 +879,20 @@ func (s *Server) handleRoomStart(w http.ResponseWriter, r *http.Request) (any, e
 		nextTick := nextSlotWithInterval(s.now(), tickMin, nightPause)
 		if err := migrations.CreateRoomSchema(ctx, tx, schemaName, m, seasonDays, tickMin, nightPause, nextTick); err != nil {
 			log.Printf("create room schema %s: %v", schemaName, err)
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SET LOCAL search_path TO "+schemaName+", public"); err != nil {
+			return err
+		}
+		if botsCount > 0 {
+			if err := spawnBots(ctx, tx, m, botsCount); err != nil {
+				return err
+			}
+		}
+		if err := recordTimelapseTx(ctx, tx, 0); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "SET LOCAL search_path TO public"); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `
@@ -877,7 +928,7 @@ func (s *Server) handleAdminRooms(w http.ResponseWriter, r *http.Request) (any, 
 		SELECT r.id, r.code, r.name, r.visibility, r.status, r.host_actor,
 			coalesce(p.display_name, ''),
 			(SELECT count(*)::int FROM public.room_members rm WHERE rm.room_id = r.id),
-			r.max_players, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
+			r.max_players, r.bots_count, r.allow_late_join, r.season_days, r.tick_interval_minutes, r.night_pause,
 			r.tick, r.revision, r.map_config, r.map_stats,
 			EXISTS(SELECT 1 FROM public.room_members rm WHERE rm.room_id = r.id AND rm.actor = $1),
 			r.created_at
@@ -896,7 +947,7 @@ func (s *Server) handleAdminRooms(w http.ResponseWriter, r *http.Request) (any, 
 		var cfgBytes, statsBytes []byte
 		if err := rows.Scan(
 			&item.ID, &item.Code, &item.Name, &item.Visibility, &item.Status, &item.HostActor,
-			&hostName, &item.PlayersCount, &item.MaxPlayers, &item.AllowLateJoin,
+			&hostName, &item.PlayersCount, &item.MaxPlayers, &item.BotsCount, &item.AllowLateJoin,
 			&item.SeasonDays, &item.TickIntervalMinutes, &item.NightPause,
 			&item.Tick, &item.Revision, &cfgBytes, &statsBytes, &item.IsMember, &item.CreatedAt,
 		); err != nil {
