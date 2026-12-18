@@ -109,7 +109,8 @@ func (s *Server) handleAdminPlayers(w http.ResponseWriter, r *http.Request) (any
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	q = strings.TrimPrefix(q, "@")
-	like := "%" + q + "%"
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
+	like := "%" + escaped + "%"
 	rows, err := s.Pool.Query(r.Context(), `
 		SELECT p.id, coalesce(p.telegram_username,''), coalesce(p.display_name,''),
 			coalesce(l.telegram_id, 0), p.has_avatar, p.is_premium, coalesce(p.language_code,''),
@@ -119,8 +120,8 @@ func (s *Server) handleAdminPlayers(w http.ResponseWriter, r *http.Request) (any
 		WHERE $1 = ''
 			OR p.id::text = $1
 			OR l.telegram_id::text = $1
-			OR p.telegram_username ILIKE $2
-			OR p.display_name ILIKE $2
+			OR p.telegram_username ILIKE $2 ESCAPE '\'
+			OR p.display_name ILIKE $2 ESCAPE '\'
 		ORDER BY p.banned DESC, p.id DESC
 		LIMIT 200`, q, like)
 	if err != nil {
@@ -184,6 +185,9 @@ func (s *Server) handleAdminBanPlayer(w http.ResponseWriter, r *http.Request) (a
 	if tag.RowsAffected() == 0 {
 		return nil, problem{"not_found", "Игрок не найден.", 404}
 	}
+	if in.Banned {
+		_, _ = s.Pool.Exec(ctx, "DELETE FROM public.web_sessions WHERE actor=$1", target)
+	}
 	return map[string]any{"ok": true, "actor": target, "banned": in.Banned}, nil
 }
 
@@ -235,8 +239,12 @@ func (s *Server) handlePlayerProfile(w http.ResponseWriter, r *http.Request) (an
 	if out.IsMe || out.ShowUsername {
 		out.Username = rawUser
 	}
-	if strings.TrimSpace(rawDisp) != "" {
-		out.DisplayName = strings.TrimSpace(rawDisp)
+	trimmedDisp := strings.TrimSpace(rawDisp)
+	if !out.IsMe && !out.ShowUsername && rawUser != "" && (strings.EqualFold(trimmedDisp, rawUser) || strings.EqualFold(trimmedDisp, "@"+rawUser)) {
+		trimmedDisp = ""
+	}
+	if trimmedDisp != "" {
+		out.DisplayName = trimmedDisp
 	} else if out.Username != "" {
 		out.DisplayName = out.Username
 	} else {

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -1410,7 +1412,11 @@ func (s *Server) maybeAdvanceOnReady(ctx context.Context, tick int64) {
 		return
 	}
 	payload, _ := json.Marshal(map[string]any{"action": "advance", "expectedTick": tick, "reason": "all_ready"})
-	_, _ = s.administer(ctx, "host:ready", fmt.Sprintf("ready-%d", tick+1), payload)
+	advCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if _, err := s.administer(advCtx, "host:ready", fmt.Sprintf("ready-%d", tick+1), payload); err != nil {
+		log.Printf("auto-advance on ready failed (tick %d): %v", tick, err)
+	}
 }
 
 // recordTimelapseTx saves a compact ownership snapshot for the current tick.

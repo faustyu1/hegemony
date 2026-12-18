@@ -57,8 +57,8 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
         <div class="wiki-title">
           <BookOpen :size="22" />
           <div>
-            <h2>Вики · Гегемония</h2>
-            <p>Понятный справочник по правилам, карте и интерфейсу</p>
+            <h2>Справочник по игре</h2>
+            <p>Правила, карта, экономика и интерфейс</p>
           </div>
         </div>
         <button type="button" class="wiki-close" aria-label="Закрыть вики" @click="emit('close')">
@@ -721,24 +721,24 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
   width: min(960px, 100%);
   height: min(780px, 92dvh);
   background: var(--paper);
-  color: #163c41;
-  border-radius: 14px;
-  border: 1px solid #d3efe144;
-  box-shadow: 0 24px 64px #06171f80;
+  color: #16363f;
+  border-radius: var(--r-lg);
+  border: 1px solid rgba(227, 186, 97, 0.28);
+  box-shadow: 0 24px 64px rgba(4, 16, 22, 0.52);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
 
 .wiki-head {
-  background: var(--ink);
+  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
   color: var(--paper);
-  padding: 16px 22px;
+  padding: 15px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  border-bottom: 1px solid #ffffff22;
+  border-bottom: 1px solid rgba(227, 186, 97, 0.34);
 }
 
 .wiki-title {

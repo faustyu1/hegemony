@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BookOpen, Crown, Send, Users } from "@lucide/vue";
+import { BookOpen, Send, Users } from "@lucide/vue";
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import {
   fetchRoomPreview,
@@ -10,6 +10,7 @@ import {
   type ShowcaseMapItem,
   type WorldMap,
 } from "./api";
+import BrandMark from "./BrandMark.vue";
 import MapPreviewCanvas from "./MapPreviewCanvas.vue";
 
 defineProps<{ browser: boolean }>();
@@ -67,19 +68,24 @@ onUnmounted(() => {
       <MapPreviewCanvas
         :map="activeMap.map as unknown as WorldMap"
         :water-mode="activeMap.config.waterMode"
+        hide-overlay
       />
     </div>
+    <div class="hero-grid" aria-hidden="true"></div>
     <div class="hero-scrim" aria-hidden="true"></div>
 
     <section class="hero-content">
-      <div class="seal"><Crown :size="36" :stroke-width="1.5" /></div>
+      <div class="seal">
+        <BrandMark :size="54" />
+        <span class="seal-rule" aria-hidden="true" />
+      </div>
       <h1>Гегемония</h1>
       <div v-if="roomPreview" class="invite-card">
-        <div class="invite-eyebrow">Приглашение в комнату</div>
+        <div class="invite-label">Приглашение в комнату</div>
         <div class="invite-name">{{ roomPreview.name }}</div>
         <div class="invite-meta">
           <span><Users :size="14" /> {{ roomPreview.playersCount }}/{{ roomPreview.maxPlayers }}</span>
-          <span>{{ roomPreview.mapConfig.provinces }} провинций</span>
+          <span>{{ roomPreview.mapConfig.provinces }} пров.</span>
           <span>{{ waterLabels[roomPreview.mapConfig.waterMode] ?? "Архипелаг" }}</span>
           <span>{{ formatTickInterval(roomPreview.tickIntervalMinutes, roomPreview.nightPause) }}</span>
         </div>
@@ -93,14 +99,14 @@ onUnmounted(() => {
               ? "Войдите через Telegram, чтобы сразу вступить в эту комнату."
               : invite
                 ? "Войдите, чтобы принять приглашение в страну."
-                : "Создавайте комнаты, настраивайте карту мира и ведите свою державу к победе."
+                : "Онлайн-стратегия на процедурных картах. Экономика, дипломатия и войны в браузере и Telegram."
           }}
         </p>
       </template>
       <div class="landfall-actions">
-        <a v-if="browser" :href="link"><Send :size="19" />Войти через Telegram</a>
+        <a v-if="browser" :href="link"><Send :size="18" />Войти через Telegram</a>
         <button type="button" class="wiki-link" @click="emit('wiki')">
-          <BookOpen :size="18" />Вики · как играть
+          <BookOpen :size="17" />Как играть
         </button>
       </div>
     </section>
@@ -112,8 +118,8 @@ onUnmounted(() => {
   min-height: 100dvh;
   display: grid;
   align-items: center;
-  padding: clamp(20px, 8vw, 120px);
-  background: #113946;
+  padding: clamp(24px, 7vw, 108px);
+  background: var(--deep);
   color: var(--paper);
   overflow: hidden;
 }
@@ -122,6 +128,7 @@ onUnmounted(() => {
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  opacity: 0.72;
 }
 .hero-map-bg :deep(.preview-stage) {
   height: 100%;
@@ -129,51 +136,66 @@ onUnmounted(() => {
   border-radius: 0;
   border: none;
 }
-.hero-map-bg :deep(.preview-controls),
-.hero-map-bg :deep(.preview-legend),
-.hero-map-bg :deep(.preview-busy) {
-  display: none;
+.hero-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(227, 186, 97, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(227, 186, 97, 0.05) 1px, transparent 1px);
+  background-size: 96px 96px;
 }
 .hero-scrim {
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(90deg, #0b2c38f2 8%, #0d303cc4 46%, #0d303c38 88%);
+  background:
+    radial-gradient(
+      circle at 18% 50%,
+      rgba(11, 36, 47, 0.94) 0%,
+      rgba(11, 36, 47, 0.72) 48%,
+      rgba(11, 36, 47, 0.22) 100%
+    ),
+    linear-gradient(
+      90deg,
+      rgba(11, 36, 47, 0.96) 10%,
+      rgba(11, 36, 47, 0.68) 48%,
+      rgba(11, 36, 47, 0.16) 92%
+    );
 }
 .hero-content {
   position: relative;
   z-index: 2;
-  max-width: 480px;
-  text-shadow: 0 2px 6px #092f38;
+  max-width: 470px;
 }
 .seal {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   color: var(--gold);
 }
-.seal:after {
-  content: "";
+.seal-rule {
   height: 1px;
-  width: 124px;
-  background: linear-gradient(90deg, #f4c968, transparent);
+  width: 96px;
+  background: linear-gradient(90deg, rgba(227, 186, 97, 0.7), transparent);
 }
 h1 {
-  font: 600 clamp(38px, 6.6vw, 72px) / 1.2 var(--serif);
-  letter-spacing: -0.045em;
-  margin: 16px 0;
+  font: 600 clamp(40px, 6.2vw, 70px) / 1.08 var(--serif);
+  letter-spacing: -0.03em;
+  margin: 18px 0 14px;
+  color: var(--paper);
 }
 .invite-card {
   margin: 18px 0 8px;
   padding: 14px 16px;
-  border-radius: 10px;
-  background: rgba(13, 48, 60, 0.84);
-  border: 1px solid rgba(244, 201, 104, 0.48);
-  text-shadow: none;
+  border-radius: var(--r-md);
+  background: rgba(11, 36, 47, 0.88);
+  border: 1px solid rgba(227, 186, 97, 0.42);
 }
-.invite-eyebrow {
-  font-size: 12px;
+.invite-label {
+  font-size: 12.5px;
   color: var(--gold);
   font-weight: 500;
 }
@@ -188,24 +210,28 @@ h1 {
   gap: 8px 16px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: rgba(250, 248, 239, 0.85);
+  color: rgba(246, 242, 231, 0.86);
 }
 .invite-meta span {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 p:not([role]) {
-  color: var(--paper);
+  color: rgba(246, 242, 231, 0.9);
 }
 p {
-  font-size: clamp(16px, 1.7vw, 20px);
+  font-size: clamp(16px, 1.5vw, 18px);
   line-height: 1.55;
-  text-wrap: balance;
-  margin: 20px 0 28px;
+  text-wrap: pretty;
+  margin: 10px 0 28px;
 }
 p[role="alert"] {
-  text-shadow: none;
+  background: rgba(158, 50, 41, 0.24);
+  border: 1px solid rgba(235, 130, 118, 0.45);
+  color: #fdebe8;
+  padding: 10px 14px;
+  border-radius: var(--r-sm);
 }
 .landfall-actions {
   display: flex;
@@ -215,44 +241,49 @@ p[role="alert"] {
 a {
   display: inline-flex;
   align-items: center;
-  gap: 12px;
-  padding: 16px 24px;
-  color: var(--ink);
+  gap: 10px;
+  padding: 13px 22px;
+  min-height: 48px;
+  color: var(--deep);
   font-weight: 600;
-  font-size: 17px;
+  font-size: 15.5px;
   background: var(--gold);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   text-decoration: none;
-  text-shadow: none;
-  transition: background 0.16s;
+  transition: background 0.15s;
 }
 a:hover {
-  background: #ffdf8a;
+  background: #ecc875;
 }
 .wiki-link {
-  padding: 15px 20px;
-  border-radius: 8px;
-  border: 1px solid #faf8ef55;
-  background: #0d303cc8;
+  padding: 13px 20px;
+  min-height: 48px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(246, 242, 231, 0.3);
+  background: rgba(11, 36, 47, 0.72);
   color: var(--paper);
   font-weight: 600;
-  font-size: 16px;
-  text-shadow: none;
+  font-size: 15px;
   transition:
-    background 0.16s,
-    border-color 0.16s;
+    background 0.15s,
+    border-color 0.15s;
 }
 .wiki-link:hover {
-  background: #174959e0;
-  border-color: var(--gold);
+  background: rgba(20, 62, 79, 0.9);
+  border-color: rgba(227, 186, 97, 0.65);
 }
 @media (max-width: 680px) {
   .landfall {
     align-items: end;
-    padding: 20px 16px max(24px, env(safe-area-inset-bottom));
+    padding: 20px 18px max(28px, env(safe-area-inset-bottom));
   }
   .hero-scrim {
-    background: linear-gradient(0deg, #092631f5 18%, #0b2f3cd6 56%, #0b2f3c40 92%);
+    background: linear-gradient(
+      0deg,
+      rgba(11, 36, 47, 0.97) 22%,
+      rgba(11, 36, 47, 0.84) 56%,
+      rgba(11, 36, 47, 0.25) 95%
+    );
   }
   a,
   .wiki-link {

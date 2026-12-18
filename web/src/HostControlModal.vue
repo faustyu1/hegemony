@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Download, FastForward, Flag, Pause, Play, Shield, X } from "@lucide/vue";
-import { computed, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { downloadRoomSave, hostAction, type State } from "./api";
+import GameSelect from "./ui/GameSelect.vue";
 
 const props = defineProps<{
   code: string;
@@ -25,6 +26,12 @@ const goldDelta = ref(0);
 const foodDelta = ref(0);
 const indDelta = ref(0);
 const adjustReason = ref("");
+
+function onKey(e: KeyboardEvent) {
+  if (e.key === "Escape") emit("close");
+}
+onMounted(() => window.addEventListener("keydown", onKey));
+onUnmounted(() => window.removeEventListener("keydown", onKey));
 
 const countries = computed(() => {
   const seen = new Map<number, { id: number; name: string; color: string }>();
@@ -185,12 +192,14 @@ async function exportSave() {
           </p>
         </section>
 
-        <section v-if="countries.length && !state.final" class="block">
+        <section v-if="state.isAdmin && countries.length && !state.final" class="block">
           <h3>Корректировка ресурсов страны</h3>
-          <select v-model.number="selectedCountry" class="select-input">
-            <option :value="0">Выберите страну</option>
-            <option v-for="c in countries" :key="c.id" :value="c.id">{{ c.name }}</option>
-          </select>
+          <GameSelect
+            label="Страна"
+            v-model="selectedCountry"
+            :options="[{ id: 0, name: 'Выберите страну' }, ...countries]"
+            searchable
+          />
           <div class="grid-3">
             <label class="field">
               <span>Золото</span>
@@ -258,16 +267,18 @@ async function exportSave() {
   max-height: 90dvh;
   background: var(--paper);
   color: var(--ink);
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--r-lg);
+  border: 1px solid rgba(227, 186, 97, 0.28);
+  box-shadow: 0 24px 64px rgba(4, 16, 22, 0.5);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
 .modal-head {
-  background: var(--ink);
+  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
   color: var(--paper);
-  padding: 16px 20px;
+  border-bottom: 1px solid rgba(227, 186, 97, 0.34);
+  padding: 14px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -299,11 +310,12 @@ async function exportSave() {
   color: var(--paper);
 }
 .modal-body {
-  padding: 20px;
+  padding: 18px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 .block {
   background: #fffdf7;

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"sort"
 	"strconv"
@@ -94,8 +95,11 @@ func (s *Server) syncTelegramProfile(ctx context.Context, actor int64, u tgUserM
 		lang = lang[:8]
 	}
 	photoURL := strings.TrimSpace(u.PhotoURL)
-	if len(photoURL) > 512 || (photoURL != "" && !strings.HasPrefix(photoURL, "https://")) {
-		photoURL = ""
+	if photoURL != "" {
+		parsed, err := url.Parse(photoURL)
+		if err != nil || len(photoURL) > 512 || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
+			photoURL = ""
+		}
 	}
 	hasAvatar := photoURL != ""
 	_, _ = s.Pool.Exec(ctx, `UPDATE profiles
@@ -238,7 +242,7 @@ func (s *Server) deliverInRoom(ctx context.Context, bot messenger, publicChat in
 			return err
 		}
 		return tx.QueryRow(ctx, `WITH job AS (SELECT d.id,n.body,n.tick FROM dispatches d JOIN notices n ON n.id=d.notice
- WHERE d.delivered_at IS NULL AND d.retry_at<=now() AND d.attempts<8 AND n.created_at>now()-interval '6 hours' AND ((d.chat<>0 AND (n.country_id IS NULL OR EXISTS (SELECT FROM player_links l JOIN profiles pr ON pr.id=l.actor JOIN members m ON m.tg_id=l.actor WHERE l.telegram_id=d.chat AND m.country_id=n.country_id AND pr.notify_dm))) OR (d.chat=0 AND $1::bigint<>0 AND n.country_id IS NULL))
+ WHERE d.delivered_at IS NULL AND d.retry_at<=now() AND d.attempts<8 AND n.created_at>now()-interval '6 hours' AND ((d.chat<>0 AND EXISTS (SELECT FROM player_links l JOIN profiles pr ON pr.id=l.actor WHERE l.telegram_id=d.chat AND pr.notify_dm AND (n.country_id IS NULL OR EXISTS (SELECT FROM members m WHERE m.tg_id=l.actor AND m.country_id=n.country_id)))) OR (d.chat=0 AND $1::bigint<>0 AND n.country_id IS NULL))
  ORDER BY d.id FOR UPDATE OF d SKIP LOCKED LIMIT 1)
  UPDATE dispatches d SET attempts=attempts+1,retry_at=now()+interval '30 seconds'*power(2,d.attempts) FROM job WHERE job.id=d.id RETURNING d.id,coalesce(nullif(d.chat,0),$1),job.body`, publicChat).Scan(&id, &chat, &body)
 	})
@@ -285,14 +289,15 @@ func (s *Server) deliver(ctx context.Context, bot messenger, publicChat int64) (
 			rctx := withRoom(ctx, &roomInfo{ID: rd.id, Code: rd.code, Name: rd.name, SchemaName: rd.schema, Visibility: rd.visibility})
 			sent, derr := s.deliverInRoom(rctx, bot, 0, "["+rd.name+"] ")
 			if derr != nil {
-				return false, derr
+				log.Printf("telegram deliver room=%s: %v", rd.code, derr)
+				continue
 			}
 			if sent {
 				return true, nil
 			}
 		}
 	}
-	return s.deliverInRoom(ctx, bot, 0, "")
+	return s.deliverInRoom(ctx, bot, publicChat, "")
 }
 
 func (s *Server) StartBot(ctx context.Context, base, publicChat string) error {

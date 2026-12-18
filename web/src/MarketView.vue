@@ -97,13 +97,7 @@ watch(() => props.country, load, { immediate: true });
     <p v-if="t.side === 'sell'">После комиссии 5% вы получите {{ amount(total - fee) }} золота.</p>
     <p v-else>В резерв уйдёт {{ amount(total) }} золота.</p>
     <button type="submit" class="primary" :disabled="busy || paused">Разместить заявку</button>
-    <button
-      type="button"
-      class="light"
-      :disabled="busy || paused"
-      style="margin-top: 8px; width: 100%;"
-      @click="submitInstant"
-    >
+    <button type="button" class="light instant-btn" :disabled="busy || paused" @click="submitInstant">
       {{
         t.side === "buy"
           ? `Купить сразу на мировом рынке (${amount(worldTotal)} зол.)`
@@ -132,3 +126,9 @@ watch(() => props.country, load, { immediate: true });
     ±35%, если в стакане пусто. Через 8 дней неиспользованный резерв вернётся.
   </p>
 </template>
+<style scoped>
+.instant-btn {
+  margin-top: 8px;
+  width: 100%;
+}
+</style>

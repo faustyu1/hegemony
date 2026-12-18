@@ -26,13 +26,13 @@ const branches: {
   {
     id: "economy",
     name: "Экономика",
-    shortName: "Эконом.",
+    shortName: "Экономика",
     role: "minister_economy",
     icon: Coins,
     items: [
       {
         name: "Аграрная реформа",
-        short: "Аграр.",
+        short: "Фермы",
         text: "Фермы производят на 15% больше еды.",
       },
       {
@@ -42,13 +42,13 @@ const branches: {
       },
       {
         name: "Индустриализация",
-        short: "Индустр.",
+        short: "Заводы",
         text: "Заводы +20%, открывает дроны и является 2-м условием для найма танков.",
         tankLink: true,
       },
       {
         name: "Урбанизация",
-        short: "Урбан.",
+        short: "5-й слот",
         text: "Открывает 5-й слот застройки в каждой провинции.",
       },
     ],
@@ -62,7 +62,7 @@ const branches: {
     items: [
       {
         name: "Модернизация",
-        short: "Модерн.",
+        short: "Пехота",
         text: "Боевая сила пехоты увеличивается на 15%.",
       },
       {
@@ -78,7 +78,7 @@ const branches: {
       },
       {
         name: "Стратегическое вооружение",
-        short: "Стратег.",
+        short: "Бомбы",
         text: "Открывает авиабомбы и стратегический удар.",
       },
     ],
@@ -97,7 +97,7 @@ const branches: {
       },
       {
         name: "Инженерия и медицина",
-        short: "Инженер.",
+        short: "Мосты",
         text: "Мосты за полцены (75 зол.), до 5 колоний, иммунитет к эпидемиям, лимит +2.",
       },
       {
@@ -208,9 +208,33 @@ function startResearch() {
 <template>
   <div v-if="g.state.tech && g.state.country" class="tech-tree-wrap">
     <p class="hint">
-      Одно исследование занимает <b>2 дня</b>. Выберите любую веху в ветках ниже, чтобы увидеть эффект и
-      требования.
+      Каждое исследование занимает <b>2 дня</b>. Нажмите на веху, чтобы увидеть эффект и условия.
     </p>
+
+    <article class="detail-card" :class="selectedStatus">
+      <div class="detail-head">
+        <span class="detail-meta">{{ selectedBranch.name }}, уровень {{ romans[picked.idx] }}</span>
+        <span class="detail-badge" :class="selectedStatus">
+          {{
+            selectedStatus === "done"
+              ? "Изучено"
+              : selectedStatus === "active"
+                ? `День ${g.state.tech.research?.due}`
+                : selectedReady
+                  ? "Доступно"
+                  : selectedStatus === "available"
+                    ? `${amount(selectedPrice)} зол.`
+                    : "Закрыто"
+          }}
+        </span>
+      </div>
+      <h3>{{ selectedItem.name }}</h3>
+      <p class="detail-text">{{ selectedItem.text }}</p>
+      <button v-if="selectedReady" type="button" class="primary detail-btn" @click="startResearch">
+        Исследовать за {{ amount(selectedPrice) }} золота
+      </button>
+      <p v-else class="detail-reason">{{ blockedReason }}</p>
+    </article>
 
     <div class="tree-grid">
       <div v-for="b in branches" :key="b.id" class="branch-col">
@@ -269,33 +293,8 @@ function startResearch() {
 
     <div class="tank-note">
       <Link2 :size="13" />
-      <span>Для найма танков нужны обе вехи со значком связи (Эконом. III + Военная II).</span>
+      <span>Для найма танков нужны обе вехи со значком связи (Экономика III и Военная II).</span>
     </div>
-
-    <article class="detail-card" :class="selectedStatus">
-      <div class="detail-head">
-        <span class="detail-eyebrow">{{ selectedBranch.name }} · Уровень {{ romans[picked.idx] }}</span>
-        <span class="detail-badge" :class="selectedStatus">
-          {{
-            selectedStatus === "done"
-              ? "Изучено"
-              : selectedStatus === "active"
-                ? `День ${g.state.tech.research?.due}`
-                : selectedReady
-                  ? "Доступно"
-                  : selectedStatus === "available"
-                    ? `${amount(selectedPrice)} зол.`
-                    : "Закрыто"
-          }}
-        </span>
-      </div>
-      <h3>{{ selectedItem.name }}</h3>
-      <p class="detail-text">{{ selectedItem.text }}</p>
-      <button v-if="selectedReady" type="button" class="primary detail-btn" @click="startResearch">
-        Исследовать за {{ amount(selectedPrice) }} золота
-      </button>
-      <p v-else class="detail-reason">{{ blockedReason }}</p>
-    </article>
   </div>
 </template>
 <style scoped>
@@ -352,11 +351,11 @@ function startResearch() {
 .milestone {
   position: relative;
   width: 100%;
-  min-height: 62px;
-  padding: 6px 5px;
-  border-radius: 10px;
-  border: 1.5px solid #163c4124;
-  background: #fffdf6;
+  min-height: 54px;
+  padding: 5px 4px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--card);
   color: var(--ink);
   display: flex;
   flex-direction: column;
@@ -406,8 +405,8 @@ function startResearch() {
   opacity: 0.78;
 }
 .milestone.selected {
-  outline: 2.5px solid #d68a25;
-  outline-offset: 1px;
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
   opacity: 1;
 }
 .m-top {
@@ -481,12 +480,10 @@ function startResearch() {
   justify-content: space-between;
   gap: 8px;
 }
-.detail-eyebrow {
-  font-size: 11.5px;
-  font-weight: 600;
+.detail-meta {
+  font-size: 12px;
+  font-weight: 500;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 .detail-badge {
   font-size: 11px;

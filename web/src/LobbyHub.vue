@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   Activity,
-  ArrowRight,
   Ban,
   Bell,
   BellOff,
@@ -9,7 +8,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Crown,
   Download,
   Globe,
   Link2,
@@ -22,7 +20,7 @@ import {
   Users,
   X,
 } from "@lucide/vue";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import {
   type AdminPlayer,
   banAdminPlayer,
@@ -40,6 +38,8 @@ import {
   type ServerStats,
   updateNotifications,
 } from "./api";
+import BrandMark from "./BrandMark.vue";
+import GameDialog from "./ui/GameDialog.vue";
 
 const props = defineProps<{
   me: MeProfile;
@@ -77,6 +77,20 @@ const fileInput = ref<HTMLInputElement>();
 const importing = ref(false);
 const notifyBusy = ref(false);
 const avatarBroken = ref(false);
+const banTarget = ref<AdminPlayer>();
+const banReason = ref("");
+const deleteTarget = ref<{ code: string; name: string }>();
+const dialogBusy = ref(false);
+
+function onKey(e: KeyboardEvent) {
+  if (e.key === "Escape" && adminOpen.value && !banTarget.value && !deleteTarget.value) {
+    adminOpen.value = false;
+  }
+}
+
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKey);
+});
 
 async function toggleNotify() {
   if (notifyBusy.value) return;
@@ -127,20 +141,23 @@ async function loadAdminPlayers() {
   }
 }
 
-async function toggleBan(p: AdminPlayer) {
-  let reason = "";
-  if (!p.banned) {
-    const input = prompt(`Причина бана для ${p.displayName} (необязательно):`, "");
-    if (input === null) return;
-    reason = input.trim();
-  } else if (!confirm(`Разбанить игрока ${p.displayName}?`)) {
-    return;
-  }
+function toggleBan(p: AdminPlayer) {
+  banTarget.value = p;
+  banReason.value = "";
+}
+
+async function confirmBan() {
+  const p = banTarget.value;
+  if (!p || dialogBusy.value) return;
+  dialogBusy.value = true;
   try {
-    await banAdminPlayer(p.actor, !p.banned, reason);
+    await banAdminPlayer(p.actor, !p.banned, banReason.value.trim());
+    banTarget.value = undefined;
     await loadAdminPlayers();
   } catch (e) {
     error.value = e instanceof Error ? e.message : "Не удалось изменить статус бана.";
+  } finally {
+    dialogBusy.value = false;
   }
 }
 
@@ -162,13 +179,22 @@ async function onImportFile(e: Event) {
   }
 }
 
-async function adminDelete(code: string, name: string) {
-  if (!confirm(`Удалить комнату «${name}»?`)) return;
+function adminDelete(code: string, name: string) {
+  deleteTarget.value = { code, name };
+}
+
+async function confirmAdminDelete() {
+  const target = deleteTarget.value;
+  if (!target || dialogBusy.value) return;
+  dialogBusy.value = true;
   try {
-    await deleteRoom(code);
+    await deleteRoom(target.code);
+    deleteTarget.value = undefined;
     await Promise.all([openAdmin(), load()]);
   } catch (e) {
     error.value = e instanceof Error ? e.message : "Не удалось удалить комнату.";
+  } finally {
+    dialogBusy.value = false;
   }
 }
 
@@ -271,6 +297,7 @@ async function acceptJoin(code: string) {
 }
 
 onMounted(async () => {
+  window.addEventListener("keydown", onKey);
   await Promise.all([load(), checkInvite()]);
 });
 </script>
@@ -278,7 +305,7 @@ onMounted(async () => {
   <div class="hub-shell">
     <div class="hub-bar">
       <div class="brand">
-        <Crown :size="22" class="brand-icon" />
+        <BrandMark :size="28" />
         <span>Гегемония</span>
       </div>
       <div class="hub-right">
@@ -396,7 +423,13 @@ onMounted(async () => {
         <div class="hero-search-group">
           <form class="code-form" @submit.prevent="enterByCode">
             <Link2 :size="16" class="code-icon" />
-            <input v-model="joinInput" type="text" placeholder="Код или ссылка на комнату">
+            <input
+              v-model="joinInput"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Код или ссылка"
+            >
             <button type="submit" :disabled="joining || !joinInput.trim()">Найти</button>
           </form>
           <button
@@ -444,7 +477,8 @@ onMounted(async () => {
                 {{ r.visibility === "private" ? "Приватная" : "Публичная" }}
               </span>
               <span><Users :size="13" /> {{ r.playersCount }}/{{ r.maxPlayers }}</span>
-              <span>{{ r.mapConfig.provinces }} пров. · {{ waterLabels[r.mapConfig.waterMode] }}</span>
+              <span>{{ r.mapConfig.provinces }} пров.</span>
+              <span>{{ waterLabels[r.mapConfig.waterMode] }}</span>
             </div>
             <div class="meta-row">
               <span
@@ -456,7 +490,7 @@ onMounted(async () => {
               class="open-btn"
               @click="emit('openRoom', { code: r.code, status: r.status })"
             >
-              Открыть <ArrowRight :size="15" />
+              Открыть
             </button>
           </article>
         </div>
@@ -483,7 +517,8 @@ onMounted(async () => {
               <span><Users :size="13" /> {{ r.playersCount }}/{{ r.maxPlayers }}</span>
             </div>
             <div class="meta-row">
-              <span>{{ r.mapConfig.provinces }} пров. · {{ waterLabels[r.mapConfig.waterMode] }}</span>
+              <span>{{ r.mapConfig.provinces }} пров.</span>
+              <span>{{ waterLabels[r.mapConfig.waterMode] }}</span>
               <span
                 ><Clock :size="13" /> {{ formatTickInterval(r.tickIntervalMinutes, r.nightPause) }}</span
               >
@@ -494,7 +529,7 @@ onMounted(async () => {
               class="open-btn"
               @click="emit('openRoom', { code: r.code, status: r.status })"
             >
-              Открыть <ArrowRight :size="15" />
+              Открыть
             </button>
             <button
               v-else
@@ -622,7 +657,7 @@ onMounted(async () => {
                     <span v-if="p.isPremium">Premium</span>
                     <span v-if="p.language">{{ p.language.toUpperCase() }}</span>
                   </div>
-                  <div v-if="p.banned && p.banReason" class="meta-row" style="color: #9e2f24;">
+                  <div v-if="p.banned && p.banReason" class="meta-row ban-reason-text">
                     Причина: {{ p.banReason }}
                   </div>
                 </div>
@@ -630,8 +665,7 @@ onMounted(async () => {
                   <button
                     v-if="p.actor !== me.actor"
                     type="button"
-                    :class="p.banned ? 'open-btn' : 'admin-del-btn'"
-                    style="padding: 0 10px; width: auto; font-size: 12px;"
+                    :class="p.banned ? 'open-btn' : 'admin-ban-btn'"
                     @click="toggleBan(p)"
                   >
                     <Ban v-if="!p.banned" :size="14" />
@@ -707,6 +741,50 @@ onMounted(async () => {
         </div>
       </div>
     </div>
+
+    <GameDialog
+      v-if="banTarget"
+      :title="banTarget.banned ? 'Разбанить игрока' : 'Забанить игрока'"
+      :busy="dialogBusy"
+      @close="banTarget = undefined"
+    >
+      <form class="manage-form" @submit.prevent="confirmBan">
+        <p v-if="banTarget.banned">
+          Вернуть игроку <strong>{{ banTarget.displayName }}</strong> доступ к игре?
+        </p>
+        <template v-else>
+          <p>
+            Заблокировать <strong>{{ banTarget.displayName }}</strong> доступ ко всем комнатам и лобби.
+          </p>
+          <label class="field">
+            <span>Причина (необязательно)</span>
+            <input v-model="banReason" type="text" maxlength="200" placeholder="Спам, бот или нарушение">
+          </label>
+        </template>
+        <button
+          type="submit"
+          :class="banTarget.banned ? 'open-btn' : 'destructive'"
+          :disabled="dialogBusy"
+        >
+          {{ banTarget.banned ? "Разбанить" : "Забанить" }}
+        </button>
+      </form>
+    </GameDialog>
+
+    <GameDialog
+      v-if="deleteTarget"
+      title="Удалить комнату"
+      :busy="dialogBusy"
+      @close="deleteTarget = undefined"
+    >
+      <form class="manage-form" @submit.prevent="confirmAdminDelete">
+        <p>
+          Удалить комнату <strong>«{{ deleteTarget.name }}»</strong>? Все данные и карта будут стёрты без
+          возможности восстановления.
+        </p>
+        <button type="submit" class="destructive" :disabled="dialogBusy">Удалить навсегда</button>
+      </form>
+    </GameDialog>
   </div>
 </template>
 <style scoped>
@@ -722,10 +800,10 @@ onMounted(async () => {
   gap: 12px;
   height: 56px;
   padding: 0 clamp(14px, 4vw, 36px);
-  background: linear-gradient(180deg, #133f50 0%, #0d2e3b 100%);
+  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
   color: var(--paper);
-  border-bottom: 1px solid #f4c96838;
-  box-shadow: 0 4px 18px #05161e40;
+  border-bottom: 1px solid rgba(227, 186, 97, 0.28);
+  box-shadow: 0 4px 18px rgba(4, 16, 22, 0.28);
   position: sticky;
   top: 0;
   z-index: 20;
@@ -882,16 +960,23 @@ onMounted(async () => {
 }
 .code-form {
   flex: 1;
-  min-width: 240px;
+  min-width: 220px;
   height: 44px;
   margin-top: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 4px 4px 4px 12px;
-  border-radius: 8px;
-  background: #fffdf7;
+  border-radius: var(--r-md);
+  background: var(--card);
   border: 1px solid var(--line);
+  transition:
+    border-color 0.14s,
+    box-shadow 0.14s;
+}
+.code-form:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px rgba(227, 186, 97, 0.35);
 }
 .code-icon {
   color: var(--muted);
@@ -903,12 +988,14 @@ onMounted(async () => {
   min-height: 0;
   padding: 0;
   margin: 0;
-  border: none;
+  border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--ink);
   font-size: 14px;
   outline: none;
   min-width: 0;
+  box-shadow: none;
 }
 .code-form button {
   height: 34px;
@@ -1073,20 +1160,40 @@ onMounted(async () => {
   place-items: center;
   padding: 16px;
 }
+.ban-reason-text {
+  color: var(--crimson);
+}
+.admin-ban-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid #e2b4ae;
+  background: #fdf2f0;
+  color: var(--crimson);
+  font-size: 12.5px;
+  font-weight: 600;
+}
 .admin-modal {
   width: min(720px, 100%);
   max-height: 88dvh;
   background: var(--paper);
   color: var(--ink);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
+  border: 1px solid rgba(227, 186, 97, 0.28);
+  box-shadow: 0 24px 64px rgba(4, 16, 22, 0.5);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
 .admin-head {
-  background: var(--ink);
+  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
   color: var(--paper);
-  padding: 16px 20px;
+  border-bottom: 1px solid rgba(227, 186, 97, 0.34);
+  padding: 14px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -2,12 +2,10 @@
 import {
   Anchor,
   ArrowLeft,
-  ArrowRight,
   BookOpen,
   Castle,
   Check,
   Coins,
-  Crown,
   Factory,
   House,
   Landmark,
@@ -35,6 +33,7 @@ import {
   type State,
   setActiveRoom,
 } from "./api";
+import BrandMark from "./BrandMark.vue";
 import CampaignView from "./CampaignView.vue";
 import { readCamera } from "./camera";
 import { events } from "./campaign";
@@ -486,7 +485,9 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
             <ArrowLeft :size="16" />
           </button>
           <span class="hud-sep" aria-hidden="true" />
-          <strong v-if="!country" class="hud-nation"><Crown :size="18" /><span>Гегемония</span></strong>
+          <strong v-if="!country" class="hud-nation"
+            ><BrandMark :size="20" /><span>Гегемония</span></strong
+          >
           <button
             v-else
             type="button"
@@ -747,8 +748,11 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
                 class="primary"
                 :disabled="locked || busy || used.has(color) || name.trim().length < 2"
               >
-                {{ current.ruin ? "Восстановить за 200 золота" : "Основать город" }} <ArrowRight />
+                {{ current.ruin ? "Восстановить за 200 золота" : "Основать город" }}
               </button>
+              <p v-if="!locked && !used.has(color) && name.trim().length < 2" class="hint">
+                Введите название страны (от 2 символов), чтобы основать столицу.
+              </p>
             </form>
             <template v-else-if="country && current.ownerId === country.id">
               <div class="res local">

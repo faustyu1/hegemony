@@ -53,7 +53,9 @@ func (s *Server) pgDump(ctx context.Context, path, snapshot string) error {
 	}
 	defer file.Close()
 	args := []string{"--format=custom", "--no-owner", "--no-privileges", "--no-password", "--snapshot=" + snapshot}
-	if schema := cfg.RuntimeParams["search_path"]; schema != "" {
+	if rm := roomFrom(ctx); rm != nil && rm.SchemaName != "" {
+		args = append(args, "--schema="+rm.SchemaName)
+	} else if schema := cfg.RuntimeParams["search_path"]; schema != "" {
 		args = append(args, "--schema="+schema)
 	}
 	dump := exec.CommandContext(ctx, "pg_dump", args...)

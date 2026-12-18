@@ -120,6 +120,7 @@ func (s *Server) due(ctx context.Context) (time.Duration, error) {
 			}
 			rctx := withRoom(ctx, rm)
 			lockKey := s.roomCacheKey(rctx, "tick:lock")
+			var lockVal string
 			if s.Cache != nil {
 				value := rand.Text()
 				ok, cacheErr := s.Cache.SetNX(ctx, lockKey, value, 2*time.Minute).Result()
@@ -127,15 +128,17 @@ func (s *Server) due(ctx context.Context) (time.Duration, error) {
 					continue
 				}
 				if cacheErr == nil {
-					defer s.Cache.Eval(ctx, `if redis.call("get",KEYS[1])==ARGV[1] then return redis.call("del",KEYS[1]) end`, []string{lockKey}, value)
+					lockVal = value
 				}
 			}
 			raw, mErr := json.Marshal(adminCommand{Action: "advance", ExpectedTick: dr.tick})
-			if mErr != nil {
-				continue
+			if mErr == nil {
+				if _, advErr := s.administer(rctx, "scheduler", slotKey(dr.next), raw); advErr != nil {
+					log.Printf("clock advance room %s: %v", dr.code, advErr)
+				}
 			}
-			if _, advErr := s.administer(rctx, "scheduler", slotKey(dr.next), raw); advErr != nil {
-				log.Printf("clock advance room %s: %v", dr.code, advErr)
+			if lockVal != "" {
+				_, _ = s.Cache.Eval(ctx, `if redis.call("get",KEYS[1])==ARGV[1] then return redis.call("del",KEYS[1]) end`, []string{lockKey}, lockVal).Result()
 			}
 			minWait = time.Second
 		}

@@ -231,13 +231,27 @@ func (s *Server) handleRoomHostAction(w http.ResponseWriter, r *http.Request) (a
 	if rm.Status == "lobby" {
 		return nil, problem{"not_started", "Игра в этой комнате ещё не началась.", 409}
 	}
-	if rm.HostActor != actor && !s.isGlobalAdmin(r.Context(), actor) {
+	isAdmin := s.isGlobalAdmin(r.Context(), actor)
+	if rm.HostActor != actor && !isAdmin {
 		return nil, forbidden
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 4097))
 	key := r.Header.Get("Idempotency-Key")
 	if err != nil || len(raw) > 4096 || !commandKey.MatchString(key) {
 		return nil, invalid
+	}
+	if !isAdmin {
+		var check struct {
+			Action string `json:"action"`
+		}
+		if err := json.Unmarshal(raw, &check); err != nil {
+			return nil, invalid
+		}
+		switch check.Action {
+		case "pause", "resume", "advance", "finish":
+		default:
+			return nil, problem{"forbidden", "Это действие доступно только глобальному администратору.", 403}
+		}
 	}
 	rctx := withRoom(r.Context(), rm)
 	return s.administer(rctx, fmt.Sprintf("host:%d", actor), key, raw)
@@ -774,14 +788,14 @@ func (s *Server) handleRoomJoin(w http.ResponseWriter, r *http.Request) (any, er
 		if exists {
 			return nil
 		}
-		if err := s.checkAntiBot(ctx, tx, actor, antiBotRaw); err != nil {
-			return err
-		}
 		if status == "finished" {
 			return problem{"finished", "Игра в этой комнате уже завершена.", 409}
 		}
 		if status == "running" && !allowLate {
 			return problem{"closed", "Игра уже началась, вход для новых участников закрыт хостом.", 409}
+		}
+		if err := s.checkAntiBot(ctx, tx, actor, antiBotRaw); err != nil {
+			return err
 		}
 		active, err := s.countActiveRooms(ctx, tx, actor)
 		if err != nil {
@@ -892,8 +906,12 @@ func (s *Server) handleRoomKick(w http.ResponseWriter, r *http.Request) (any, er
 		if status != "lobby" {
 			return problem{"started", "Исключать участников можно только в лобби.", 409}
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM public.room_members WHERE room_id=$1 AND actor=$2", roomID, in.Actor); err != nil {
+		tag, err := tx.Exec(ctx, "DELETE FROM public.room_members WHERE room_id=$1 AND actor=$2", roomID, in.Actor)
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return problem{"not_found", "Участник не найден в комнате.", 404}
 		}
 		return tx.QueryRow(ctx, "UPDATE public.rooms SET revision=revision+1 WHERE id=$1 RETURNING revision", roomID).Scan(&rev)
 	})
@@ -914,6 +932,7 @@ func (s *Server) handleRoomStart(w http.ResponseWriter, r *http.Request) (any, e
 	code := strings.ToLower(strings.TrimSpace(r.PathValue("code")))
 	ctx := r.Context()
 	var roomID, rev int64
+	var startedMap world.Map
 	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var status string
 		var host int64
@@ -966,12 +985,13 @@ func (s *Server) handleRoomStart(w http.ResponseWriter, r *http.Request) (any, e
 			WHERE id=$1 RETURNING revision`, roomID, schemaName, nextTick).Scan(&rev); err != nil {
 			return err
 		}
-		s.roomMaps.Store(roomID, m)
+		startedMap = m
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+	s.roomMaps.Store(roomID, startedMap)
 	if s.Hub != nil {
 		s.Hub.broadcastRoom(roomID, rev)
 	}

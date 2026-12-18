@@ -13,6 +13,7 @@ import {
   type WaterMode,
   type WorldMap,
 } from "./api";
+import BrandMark from "./BrandMark.vue";
 import MapPreviewCanvas from "./MapPreviewCanvas.vue";
 
 const props = defineProps<{
@@ -71,10 +72,10 @@ const waterModes: { id: WaterMode; label: string; hint: string }[] = [
 
 const provincePresets = [40, 80, 120, 200, 320];
 const tickPresets = [
-  { label: "Классика · 3 ч", minutes: 180, night: true },
-  { label: "Ускоренная · 1 ч", minutes: 60, night: true },
-  { label: "Быстрая · 30 мин", minutes: 30, night: false },
-  { label: "Блиц · 5 мин", minutes: 5, night: false },
+  { label: "Классика", meta: "3 ч", minutes: 180, night: true },
+  { label: "Ускоренная", meta: "1 ч", minutes: 60, night: true },
+  { label: "Быстрая", meta: "30 мин", minutes: 30, night: false },
+  { label: "Блиц", meta: "5 мин", minutes: 5, night: false },
 ];
 
 let previewTimer = 0;
@@ -181,11 +182,21 @@ async function submit() {
 </script>
 <template>
   <div class="creator-shell">
-    <div class="creator-top">
-      <button type="button" class="back-btn" @click="emit('back')">
-        <ArrowLeft :size="16" /> {{ editing ? "Назад в лобби" : "К списку комнат" }}
-      </button>
-      <h1>{{ editing ? "Настройки и карта комнаты" : "Новая комната" }}</h1>
+    <div class="creator-bar">
+      <div class="bar-left">
+        <button
+          type="button"
+          class="bar-back"
+          :aria-label="editing ? 'Назад в лобби' : 'К списку комнат'"
+          @click="emit('back')"
+        >
+          <ArrowLeft :size="16" />
+          <span class="bar-back-label">{{ editing ? "В лобби" : "Комнаты" }}</span>
+        </button>
+        <span class="bar-sep" aria-hidden="true" />
+        <BrandMark :size="24" />
+        <h1>{{ editing ? "Настройки комнаты" : "Новая комната" }}</h1>
+      </div>
     </div>
 
     <div class="creator-grid">
@@ -247,9 +258,7 @@ async function submit() {
         </section>
 
         <section class="card">
-          <h2 style="display: flex; align-items: center; gap: 6px;">
-            <ShieldCheck :size="17" /> Защита от ботов при входе
-          </h2>
+          <h2 class="icon-heading"><ShieldCheck :size="17" /> Защита от ботов при входе</h2>
           <label class="check-row">
             <input v-model="antiBot.enabled" type="checkbox">
             <span><b>Включить фильтр для новых участников</b></span>
@@ -279,8 +288,8 @@ async function submit() {
         </section>
 
         <section class="card">
-          <h2>Скорость игры (тик)</h2>
-          <div class="presets">
+          <h2>Скорость игры</h2>
+          <div class="tick-grid">
             <button
               v-for="p in tickPresets"
               :key="p.label"
@@ -288,7 +297,8 @@ async function submit() {
               :class="{ active: tickIntervalMinutes === p.minutes && nightPause === p.night }"
               @click="applyTickPreset(p.minutes, p.night)"
             >
-              {{ p.label }}
+              <strong>{{ p.label }}</strong>
+              <small>{{ p.meta }}</small>
             </button>
           </div>
           <div class="row-2">
@@ -417,32 +427,75 @@ async function submit() {
   min-height: 100dvh;
   background: var(--paper);
   color: var(--ink);
-  padding: 20px clamp(16px, 3vw, 36px) 40px;
+  display: flex;
+  flex-direction: column;
 }
-.creator-top {
+.creator-bar {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 20px;
+  justify-content: space-between;
+  gap: 12px;
+  height: 56px;
+  padding: 0 clamp(14px, 4vw, 36px);
+  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
+  color: var(--paper);
+  border-bottom: 1px solid rgba(227, 186, 97, 0.28);
+  box-shadow: 0 4px 18px rgba(4, 16, 22, 0.28);
+  position: sticky;
+  top: 0;
+  z-index: 20;
 }
-.creator-top h1 {
+.bar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.bar-left h1 {
   margin: 0;
-  font: 600 clamp(22px, 3vw, 30px) / 1.2 var(--serif);
+  font: 600 clamp(17px, 2.2vw, 21px) / 1.15 var(--serif);
+  color: var(--paper);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.back-btn {
+.bar-back {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: #fffdf7;
-  color: var(--ink);
+  gap: 6px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(227, 186, 97, 0.24);
+  color: var(--paper);
+  font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.bar-back:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.bar-sep {
+  width: 1px;
+  height: 20px;
+  background: rgba(246, 242, 231, 0.18);
+  flex-shrink: 0;
+}
+.icon-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
 .creator-grid {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px clamp(14px, 3vw, 36px) 40px;
   display: grid;
-  grid-template-columns: minmax(340px, 470px) minmax(0, 1fr);
+  grid-template-columns: minmax(340px, 460px) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -453,9 +506,9 @@ async function submit() {
   gap: 16px;
 }
 .card {
-  background: #fffdf7;
+  background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-md);
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -536,15 +589,49 @@ input[type="range"] {
 }
 .seg button.active,
 .presets button.active,
-.mode-grid button.active {
+.mode-grid button.active,
+.tick-grid button.active {
   background: var(--ink);
   color: var(--paper);
   border-color: var(--ink);
 }
 .presets {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.tick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+.tick-grid button {
+  padding: 9px 12px;
+  min-height: 44px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  transition:
+    background 0.14s,
+    border-color 0.14s;
+}
+.tick-grid button strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.tick-grid button small {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.tick-grid button.active small,
+.mode-grid button.active small {
+  color: rgba(246, 242, 231, 0.84);
 }
 .mode-grid {
   display: grid;
@@ -554,8 +641,8 @@ input[type="range"] {
 .mode-grid button {
   flex-direction: column;
   align-items: flex-start;
-  padding: 8px 12px;
-  gap: 4px;
+  padding: 9px 12px;
+  gap: 3px;
 }
 .mode-grid button strong {
   font: 600 13px / 1.2 inherit;
@@ -563,7 +650,7 @@ input[type="range"] {
 .mode-grid button small {
   font-size: 12px;
   font-weight: 400;
-  opacity: 0.78;
+  color: var(--muted);
 }
 .check-row {
   display: flex;
@@ -625,50 +712,68 @@ input[type="range"] {
 }
 .creator-preview {
   position: sticky;
-  top: 20px;
+  top: 76px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 .preview-box {
-  height: clamp(380px, 68dvh, 700px);
+  height: clamp(380px, 68dvh, 660px);
 }
 .stats-bar {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
-  background: #fffdf7;
+  background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: var(--r-md);
+  padding: 12px;
 }
 .stats-bar div {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
+  gap: 2px;
 }
 .stats-bar strong {
   font-size: 18px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 .stats-bar span {
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 @media (max-width: 960px) {
   .creator-grid {
     grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 14px 14px 36px;
   }
   .creator-preview {
     position: static;
     order: -1;
   }
   .preview-box {
-    height: 360px;
+    height: 320px;
   }
   .stats-bar {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 8px;
+  }
+}
+@media (max-width: 520px) {
+  .bar-back-label,
+  .bar-sep {
+    display: none;
+  }
+  .bar-back {
+    width: 34px;
+    padding: 0;
+  }
+  .preview-box {
+    height: 290px;
   }
 }
 </style>

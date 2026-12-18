@@ -232,15 +232,17 @@ onUnmounted(() => {
   width: min(860px, 100%);
   max-height: 92dvh;
   background: var(--paper);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
+  border: 1px solid rgba(227, 186, 97, 0.28);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 24px 64px #06171f80;
+  box-shadow: 0 24px 64px rgba(4, 16, 22, 0.52);
 }
 .tl-head {
-  background: var(--ink);
+  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
   color: var(--paper);
+  border-bottom: 1px solid rgba(227, 186, 97, 0.34);
   padding: 14px 20px;
   display: flex;
   align-items: center;

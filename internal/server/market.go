@@ -305,7 +305,7 @@ func instantTrade(ctx context.Context, tx pgx.Tx, id int64, raw []byte, result *
 	if g+turnover > 30000 {
 		return problem{"turnover_limit", "Лимит биржи за восемь дней — 300 золота. Уменьшите объём или отмените открытые заявки.", 409}
 	}
-	if _, err = tx.Exec(ctx, "SELECT set_config('game.reason','world_trade',true)"); err != nil {
+	if _, err = tx.Exec(ctx, "SELECT set_config('game.reason','world_trade_delta',true)"); err != nil {
 		return err
 	}
 	if t.Side == "buy" {

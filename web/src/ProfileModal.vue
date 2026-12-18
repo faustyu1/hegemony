@@ -155,7 +155,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
             <h2>{{ profile?.displayName ?? `Игрок #${actorId}` }}</h2>
             <p>
               <span>ID #{{ actorId }}</span>
-              <template v-if="joinedDate"> · с {{ joinedDate }}</template>
+              <span v-if="joinedDate">В игре с {{ joinedDate }}</span>
             </p>
           </div>
         </div>
@@ -277,18 +277,18 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
   border-radius: 16px;
   overflow: hidden;
   background: var(--paper);
-  border: 1px solid #f4c96838;
-  box-shadow: 0 28px 64px #04121988;
+  border: 1px solid rgba(227, 186, 97, 0.28);
+  box-shadow: 0 24px 64px rgba(4, 16, 22, 0.52);
 }
 .pm-head {
-  background: linear-gradient(180deg, #133f50 0%, #0d2e3b 100%);
+  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
   color: var(--paper);
-  padding: 18px 20px;
+  padding: 16px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-bottom: 1px solid #f4c96836;
+  border-bottom: 1px solid rgba(227, 186, 97, 0.34);
 }
 .pm-ident {
   display: flex;
@@ -345,6 +345,9 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
   margin: 3px 0 0;
   font-size: 12.5px;
   color: #bdd8d4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
 }
 .pm-close {
   width: 34px;

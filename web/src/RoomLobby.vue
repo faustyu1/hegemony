@@ -26,8 +26,10 @@ import {
   roomInviteUrl,
   startRoom,
 } from "./api";
+import BrandMark from "./BrandMark.vue";
 import MapPreviewCanvas from "./MapPreviewCanvas.vue";
 import RoomCreator from "./RoomCreator.vue";
+import GameDialog from "./ui/GameDialog.vue";
 
 const props = defineProps<{
   code: string;
@@ -45,6 +47,7 @@ const busy = ref(false);
 const error = ref("");
 const copied = ref(false);
 const editing = ref(false);
+const confirmDelete = ref(false);
 
 const waterLabels: Record<string, string> = {
   landlocked: "Без моря",
@@ -147,10 +150,10 @@ async function startGame() {
 }
 
 async function removeRoom() {
-  if (!confirm("Удалить эту комнату? Действие нельзя отменить.")) return;
   busy.value = true;
   try {
     await deleteRoom(props.code);
+    confirmDelete.value = false;
     emit("back");
   } catch (e) {
     error.value = e instanceof Error ? e.message : "Не удалось удалить комнату.";
@@ -180,122 +183,133 @@ onUnmounted(() => {
     "
   />
   <div v-else class="lobby-shell">
-    <div class="lobby-top">
-      <button type="button" class="back-btn" @click="emit('back')">
-        <ArrowLeft :size="16" /> К списку комнат
-      </button>
-      <div v-if="room" class="title-block">
-        <h1>{{ room.name }}</h1>
-        <span class="pill">
-          <Lock v-if="room.visibility === 'private'" :size="13" />
-          <Globe v-else :size="13" />
-          {{ room.visibility === "private" ? "Приватная" : "Публичная" }}
-        </span>
+    <div class="lobby-bar">
+      <div class="bar-left">
+        <button type="button" class="bar-back" aria-label="К списку комнат" @click="emit('back')">
+          <ArrowLeft :size="16" />
+          <span class="bar-back-label">Комнаты</span>
+        </button>
+        <span class="bar-sep" aria-hidden="true" />
+        <BrandMark :size="24" />
+        <div v-if="room" class="title-block">
+          <h1>{{ room.name }}</h1>
+          <span class="pill">
+            <Lock v-if="room.visibility === 'private'" :size="12" />
+            <Globe v-else :size="12" />
+            <span>{{ room.visibility === "private" ? "Приватная" : "Публичная" }}</span>
+          </span>
+        </div>
       </div>
       <div class="top-actions">
         <button type="button" class="copy-btn" @click="copyLink">
-          <Check v-if="copied" :size="16" />
-          <Copy v-else :size="16" />
-          {{ copied ? "Ссылка скопирована" : "Пригласить по ссылке" }}
+          <Check v-if="copied" :size="15" />
+          <Copy v-else :size="15" />
+          <span class="copy-label">{{ copied ? "Скопировано" : "Пригласить" }}</span>
         </button>
       </div>
     </div>
 
-    <p v-if="error" class="alert" role="alert">{{ error }}</p>
-    <p v-else-if="loading" class="muted">Загрузка комнаты…</p>
+    <div class="lobby-body">
+      <p v-if="error" class="alert" role="alert">{{ error }}</p>
+      <p v-else-if="loading" class="muted">Загрузка комнаты…</p>
 
-    <div v-else-if="room" class="lobby-grid">
-      <section class="map-col">
-        <div class="preview-wrap">
-          <MapPreviewCanvas :map="room.map" :water-mode="room.mapConfig.waterMode" />
-        </div>
-        <div class="rules-strip">
-          <div>
-            <span>Карта</span>
-            <strong>
-              {{ room.mapConfig.provinces }} пров. ·
-              {{ waterLabels[room.mapConfig.waterMode] ?? "Архипелаг" }}
-            </strong>
+      <div v-else-if="room" class="lobby-grid">
+        <section class="map-col">
+          <div class="preview-wrap">
+            <MapPreviewCanvas :map="room.map" :water-mode="room.mapConfig.waterMode" />
           </div>
-          <div>
-            <span><Clock :size="13" /> Скорость тика</span>
-            <strong>{{ formatTickInterval(room.tickIntervalMinutes, room.nightPause) }}</strong>
+          <div class="rules-strip">
+            <div>
+              <span>Карта</span>
+              <strong>{{ room.mapConfig.provinces }} пров.</strong>
+              <small>{{ waterLabels[room.mapConfig.waterMode] ?? "Архипелаг" }}</small>
+            </div>
+            <div>
+              <span><Clock :size="12" /> Темп</span>
+              <strong>{{ formatTickInterval(room.tickIntervalMinutes, room.nightPause) }}</strong>
+            </div>
+            <div>
+              <span>Сезон</span>
+              <strong>{{ room.seasonDays }} дней</strong>
+            </div>
+            <div>
+              <span>Вход после старта</span>
+              <strong>{{ room.allowLateJoin ? "Разрешён" : "Закрыт" }}</strong>
+            </div>
           </div>
-          <div>
-            <span>Сезон</span>
-            <strong>{{ room.seasonDays }} дней</strong>
-          </div>
-          <div>
-            <span>Вход после старта</span>
-            <strong>{{ room.allowLateJoin ? "Разрешён" : "Закрыт" }}</strong>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <aside class="side-col">
-        <div class="panel">
-          <div class="panel-head">
-            <h2><Users :size="18" /> Участники</h2>
-            <span class="count">{{ room.members.length }} / {{ room.maxPlayers }}</span>
-          </div>
-          <ul class="member-list">
-            <li v-for="m in room.members" :key="m.actor">
-              <button
-                type="button"
-                class="member-name"
-                style="padding: 0; min-height: 28px; text-align: left;"
-                @click="emit('openProfile', m.actor)"
-              >
-                <Crown v-if="m.role === 'host'" :size="15" class="host-icon" />
-                <span>{{ m.name }}</span>
-              </button>
-              <button
-                v-if="room.isHost && m.role !== 'host'"
-                type="button"
-                class="kick-btn"
-                title="Исключить"
-                :disabled="busy"
-                @click="kick(m.actor)"
-              >
-                <UserX :size="15" />
-              </button>
-            </li>
-          </ul>
-        </div>
-
-        <div class="panel actions-panel">
-          <template v-if="!room.isMember">
-            <button type="button" class="primary-btn" :disabled="busy" @click="join">
-              Вступить в комнату
-            </button>
-          </template>
-          <template v-else-if="room.isHost">
-            <button type="button" class="primary-btn" :disabled="busy" @click="startGame">
-              <Play :size="17" /> {{ busy ? "Запускаем мир…" : "Начать игру" }}
-            </button>
-            <button type="button" class="secondary-btn" :disabled="busy" @click="editing = true">
-              <Sliders :size="16" /> Изменить карту и правила
-            </button>
-            <button type="button" class="danger-btn" :disabled="busy" @click="removeRoom">
-              <Trash2 :size="16" /> Удалить комнату
-            </button>
-          </template>
-          <template v-else>
-            <p class="wait-note">
-              Ждём, пока хост ({{ room.hostName }}) запустит игру. Экран обновится сам.
+        <aside class="side-col">
+          <div class="panel">
+            <div class="panel-head">
+              <h2><Users :size="17" /> Участники</h2>
+              <span class="count">{{ room.members.length }} / {{ room.maxPlayers }}</span>
+            </div>
+            <ul class="member-list">
+              <li v-for="m in room.members" :key="m.actor">
+                <button type="button" class="member-name" @click="emit('openProfile', m.actor)">
+                  <Crown v-if="m.role === 'host'" :size="15" class="host-icon" />
+                  <span>{{ m.name }}</span>
+                </button>
+                <button
+                  v-if="room.isHost && m.role !== 'host'"
+                  type="button"
+                  class="kick-btn"
+                  title="Исключить"
+                  aria-label="Исключить участника"
+                  :disabled="busy"
+                  @click="kick(m.actor)"
+                >
+                  <UserX :size="15" />
+                </button>
+              </li>
+            </ul>
+            <p v-if="(room.botsCount ?? 0) > 0" class="bots-note">
+              При старте присоединятся ИИ-боты: {{ room.botsCount }}
             </p>
-            <button type="button" class="secondary-btn" :disabled="busy" @click="leave">
-              <LogOut :size="16" /> Покинуть лобби
-            </button>
-          </template>
-        </div>
+          </div>
 
-        <div class="invite-box">
-          <span>Ссылка-приглашение</span>
-          <code>{{ roomInviteUrl(room.code) }}</code>
-        </div>
-      </aside>
+          <div class="panel actions-panel">
+            <template v-if="!room.isMember">
+              <button type="button" class="primary-btn" :disabled="busy" @click="join">
+                Вступить в комнату
+              </button>
+            </template>
+            <template v-else-if="room.isHost">
+              <button type="button" class="primary-btn" :disabled="busy" @click="startGame">
+                <Play :size="16" /> {{ busy ? "Запускаем мир…" : "Начать игру" }}
+              </button>
+              <button type="button" class="secondary-btn" :disabled="busy" @click="editing = true">
+                <Sliders :size="15" /> Настройки и карта
+              </button>
+              <button type="button" class="danger-btn" :disabled="busy" @click="confirmDelete = true">
+                <Trash2 :size="15" /> Удалить комнату
+              </button>
+            </template>
+            <template v-else>
+              <p class="wait-note">
+                Ждём, пока хост ({{ room.hostName }}) запустит игру. Экран обновится сам.
+              </p>
+              <button type="button" class="secondary-btn" :disabled="busy" @click="leave">
+                <LogOut :size="15" /> Покинуть лобби
+              </button>
+            </template>
+          </div>
+        </aside>
+      </div>
     </div>
+
+    <GameDialog
+      v-if="confirmDelete && room"
+      title="Удалить комнату"
+      :busy="busy"
+      @close="confirmDelete = false"
+    >
+      <form class="manage-form" @submit.prevent="removeRoom">
+        <p>Удалить комнату <strong>«{{ room.name }}»</strong>? Это действие нельзя отменить.</p>
+        <button type="submit" class="destructive" :disabled="busy">Удалить комнату</button>
+      </form>
+    </GameDialog>
   </div>
 </template>
 <style scoped>
@@ -303,52 +317,113 @@ onUnmounted(() => {
   min-height: 100dvh;
   background: var(--paper);
   color: var(--ink);
-  padding: 20px clamp(16px, 3vw, 36px) 40px;
-}
-.lobby-top {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+}
+.lobby-bar {
+  display: flex;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 20px;
+  justify-content: space-between;
+  gap: 12px;
+  height: 56px;
+  padding: 0 clamp(14px, 4vw, 36px);
+  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
+  color: var(--paper);
+  border-bottom: 1px solid rgba(227, 186, 97, 0.28);
+  box-shadow: 0 4px 18px rgba(4, 16, 22, 0.28);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.bar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.bar-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(227, 186, 97, 0.24);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.bar-back:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.bar-sep {
+  width: 1px;
+  height: 20px;
+  background: rgba(246, 242, 231, 0.18);
+  flex-shrink: 0;
 }
 .title-block {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1;
-  min-width: 200px;
+  min-width: 0;
 }
 .title-block h1 {
   margin: 0;
-  font: 600 clamp(22px, 3vw, 30px) / 1.2 var(--serif);
+  font: 600 clamp(17px, 2.2vw, 21px) / 1.15 var(--serif);
+  color: var(--paper);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: #ece5d1;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(227, 186, 97, 0.14);
+  border: 1px solid rgba(227, 186, 97, 0.28);
+  color: var(--gold);
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
-.back-btn,
 .copy-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 16px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: #fffdf7;
-  color: var(--ink);
-  font-weight: 600;
-  font-size: 14px;
-}
-.copy-btn {
+  gap: 7px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: var(--r-sm);
+  border: 1px solid #d1a545;
   background: var(--gold);
-  border-color: #d6a742;
+  color: var(--deep);
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.lobby-body {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 20px clamp(14px, 3vw, 36px) 40px;
+}
+.bots-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.rules-strip small {
+  font-size: 12px;
+  color: var(--muted);
 }
 .lobby-grid {
   display: grid;
@@ -440,6 +515,9 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   font-weight: 500;
+  padding: 0;
+  min-height: 28px;
+  text-align: left;
 }
 .host-icon {
   color: #c28516;
@@ -530,6 +608,22 @@ onUnmounted(() => {
   }
   .preview-wrap {
     height: 320px;
+  }
+}
+@media (max-width: 580px) {
+  .bar-back-label,
+  .bar-sep,
+  .pill,
+  .copy-label {
+    display: none;
+  }
+  .bar-back,
+  .copy-btn {
+    width: 34px;
+    padding: 0;
+  }
+  .lobby-body {
+    padding: 14px 14px 36px;
   }
 }
 </style>

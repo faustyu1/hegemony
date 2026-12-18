@@ -7,6 +7,7 @@ const props = defineProps<{
   map?: WorldMap;
   waterMode?: WaterMode;
   loading?: boolean;
+  hideOverlay?: boolean;
 }>();
 
 const el = ref<HTMLCanvasElement>();
@@ -49,18 +50,21 @@ function computeBounds(resetCamera = true) {
       if (pt.y > maxY) maxY = pt.y;
     }
   }
-  const pad = 40;
+  const pad = 64;
   minX -= pad;
   minY -= pad;
   maxX += pad;
   maxY += pad;
   if (w > 0 && h > 0) {
     const prevFit = fitScale;
-    fitScale = Math.min(w / Math.max(1, maxX - minX), h / Math.max(1, maxY - minY));
+    const legendReserve = props.hideOverlay ? 0 : 48;
+    const availW = Math.max(80, w - 36);
+    const availH = Math.max(80, h - legendReserve - 24);
+    fitScale = Math.min(availW / Math.max(1, maxX - minX), availH / Math.max(1, maxY - minY));
     if (resetCamera || !prevFit) {
       scale = fitScale;
       cx = (minX + maxX) / 2;
-      cy = (minY + maxY) / 2;
+      cy = (minY + maxY) / 2 + (props.hideOverlay ? 0 : legendReserve / 2 / Math.max(0.01, scale));
     }
   }
 }
@@ -73,7 +77,7 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   // Ocean or parchment backdrop
-  ctx.fillStyle = props.waterMode === "landlocked" ? "#d5ceb9" : "#1f5363";
+  ctx.fillStyle = props.waterMode === "landlocked" ? "#d5ceb9" : "#133d4b";
   ctx.fillRect(0, 0, w, h);
 
   const m = props.map;
@@ -300,17 +304,26 @@ onUnmounted(() => {
       @pointercancel="onPointerUp"
     />
     <div v-if="loading" class="preview-busy">Обновляем…</div>
-    <div class="preview-controls">
-      <button type="button" title="Приблизить" @click="zoom(1.3)"><Plus :size="16" /></button>
-      <button type="button" title="Отдалить" @click="zoom(1 / 1.3)"><Minus :size="16" /></button>
-      <button type="button" title="Показать всю карту" @click="resetView">
+    <div v-if="!hideOverlay" class="preview-controls">
+      <button type="button" title="Приблизить" aria-label="Приблизить" @click="zoom(1.3)">
+        <Plus :size="16" />
+      </button>
+      <button type="button" title="Отдалить" aria-label="Отдалить" @click="zoom(1 / 1.3)">
+        <Minus :size="16" />
+      </button>
+      <button
+        type="button"
+        title="Показать всю карту"
+        aria-label="Показать всю карту"
+        @click="resetView"
+      >
         <LocateFixed :size="16" />
       </button>
     </div>
-    <div class="preview-legend">
+    <div v-if="!hideOverlay" class="preview-legend">
       <span><i class="dot chernozem" />Чернозём</span>
-      <span><i class="dot ore" />Рудный хребет</span>
-      <span><i class="dot trade" />Торговый узел</span>
+      <span><i class="dot ore" />Руда</span>
+      <span><i class="dot trade" />Торговый</span>
       <span><i class="dot grand" />Великий узел</span>
       <span><i class="line river" />Река</span>
     </div>
@@ -321,11 +334,11 @@ onUnmounted(() => {
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 360px;
-  border-radius: 12px;
+  min-height: 0;
+  border-radius: var(--r-md);
   overflow: hidden;
   border: 1px solid var(--line);
-  background: #1f5363;
+  background: #133d4b;
 }
 canvas {
   display: block;
@@ -373,22 +386,27 @@ canvas:active {
 }
 .preview-legend {
   position: absolute;
-  left: 12px;
-  bottom: 12px;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: rgba(250, 248, 239, 0.9);
-  color: var(--ink);
-  font-size: 12px;
-  border: 1px solid rgba(25, 36, 40, 0.14);
+  justify-content: center;
+  gap: 6px 14px;
+  padding: 7px 12px;
+  border-radius: var(--r-sm);
+  background: rgba(11, 36, 47, 0.84);
+  backdrop-filter: blur(8px);
+  color: rgba(246, 242, 231, 0.94);
+  font-size: 11.5px;
+  font-weight: 500;
+  border: 1px solid rgba(227, 186, 97, 0.25);
 }
 .preview-legend span {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
 }
 .dot {
   width: 9px;

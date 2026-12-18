@@ -60,9 +60,18 @@ func (s *Server) operatorRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if code := r.URL.Query().Get("room"); code != "" {
-		if rm, err := s.loadRoom(ctx, code); err == nil && rm.Status != "lobby" {
-			ctx = withRoom(ctx, rm)
+		rm, loadErr := s.loadRoom(ctx, code)
+		if loadErr != nil {
+			w.WriteHeader(404)
+			json.NewEncoder(w).Encode(problem{"not_found", "Комната не найдена.", 404})
+			return
 		}
+		if rm.Status == "lobby" {
+			w.WriteHeader(409)
+			json.NewEncoder(w).Encode(problem{"not_started", "Игра в этой комнате ещё не началась.", 409})
+			return
+		}
+		ctx = withRoom(ctx, rm)
 	}
 	var result any
 	var err error

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ArrowLeft, RefreshCw, Scale } from "@lucide/vue";
+import { ArrowLeft, RefreshCw } from "@lucide/vue";
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
 import AdminControls from "./AdminControls.vue";
 import { amount, fetchAdminRooms, type Model, type RoomSummary, request } from "./api";
+import BrandMark from "./BrandMark.vue";
 
 const data = shallowRef<Model["Audit"]>();
 const rooms = ref<RoomSummary[]>([]);
@@ -136,7 +137,7 @@ const metrics = computed(() => ({
     <header>
       <div class="op-left">
         <a href="/" class="op-back"><ArrowLeft :size="16" />Лобби</a>
-        <strong><Scale />Управление миром</strong>
+        <strong class="op-brand"><BrandMark :size="24" />Управление миром</strong>
       </div>
       <div class="op-right">
         <select v-if="rooms.length" v-model="selectedRoom" class="op-room-select" aria-label="Комната">
@@ -214,7 +215,7 @@ const metrics = computed(() => ({
           По 200 записей на странице. Сумма сделки показана до комиссии. Строки зачисления отражают
           фактическое изменение запасов.
         </p>
-        <div class="scroll">
+        <div class="scroll audit-table-wrap">
           <table>
             <thead>
               <tr>
@@ -292,9 +293,29 @@ const metrics = computed(() => ({
 }
 .op-empty {
   padding: 16px;
-  border-radius: 10px;
-  background: #fffdf7;
+  border-radius: var(--r-md);
+  background: var(--card);
   border: 1px solid var(--line);
   color: var(--muted);
+}
+.op-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font: 600 19px / 1 var(--serif);
+}
+.audit-table-wrap {
+  max-height: 62dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--card);
+}
+.audit-table-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #ece6d6;
+  border-bottom: 1px solid var(--line);
 }
 </style>

@@ -211,8 +211,7 @@ const menu = computed(() => [
         <button
           v-if="state.tick >= 1 || board.final"
           type="button"
-          class="light"
-          style="width: 100%; margin-bottom: 10px;"
+          class="light timelapse-btn"
           @click="timelapseOpen = true"
         >
           <Film :size="16" />Смотреть таймлапс карты
@@ -240,10 +239,12 @@ const menu = computed(() => [
         <template v-if="board.nominations?.length">
           <h2>Номинации сезона</h2>
           <div v-for="n in board.nominations" :key="n.title" class="entry row">
-            <span>
-              <i class="banner" :style="{ background: n.color, marginRight: '8px' }" />
-              <b>{{ n.title }}</b>
-              <small style="display: block;">{{ n.countryName }}</small>
+            <span class="nom-row">
+              <i class="banner nom-banner" :style="{ background: n.color }" />
+              <span>
+                <b>{{ n.title }}</b>
+                <small class="nom-country">{{ n.countryName }}</small>
+              </span>
             </span>
             <b>{{ n.value }}</b>
           </div>
@@ -291,3 +292,20 @@ const menu = computed(() => [
   >
   <TimelapseModal v-if="timelapseOpen" :provinces="state.provinces" @close="timelapseOpen = false" />
 </template>
+<style scoped>
+.timelapse-btn {
+  width: 100%;
+  margin-bottom: 10px;
+}
+.nom-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.nom-banner {
+  flex-shrink: 0;
+}
+.nom-country {
+  display: block;
+}
+</style>

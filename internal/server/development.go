@@ -119,7 +119,7 @@ func (g turn) finishDay() error {
 	for _, sql := range []string{
 		`WITH done AS (DELETE FROM focuses WHERE due<=$1 RETURNING *), advanced AS (UPDATE countries SET economy=economy+(branch='economy')::int,military=military+(branch='military')::int,state_level=state_level+(branch='state')::int FROM done WHERE id=country_id)
  INSERT INTO notices(country_id,tick,body) SELECT country_id,$1,'Исследование завершено. Уровень '||level FROM done`,
-		"UPDATE provinces SET population=CASE WHEN radiation=$1 THEN 1 ELSE population END,radiation=CASE WHEN radiation=$1 THEN 0 ELSE radiation END WHERE radiation>0",
+		"UPDATE provinces SET population=CASE WHEN radiation<=$1 THEN 1 ELSE population END,radiation=CASE WHEN radiation<=$1 THEN 0 ELSE radiation END WHERE radiation>0",
 		"UPDATE countries SET resistance=least(8,resistance+1) WHERE underground AND archived_at IS NULL AND $1::bigint>=0",
 		"DELETE FROM applications WHERE expires<=$1", "DELETE FROM ally_invites WHERE expires<=$1", "DELETE FROM pacts WHERE expires<=$1",
 	} {

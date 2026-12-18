@@ -184,7 +184,16 @@ func (g turn) military() error {
 				destination = in.FromID
 				summary := fmt.Sprintf("Десант на %s (№%d): пехота %s погибла при высадке, крейсеры вернулись в порт.", provName, in.ToID, attackerName)
 				_ = g.note(0, summary)
-				return g.note(g.id, summary)
+				if err := g.note(g.id, summary); err != nil {
+					return err
+				}
+				if in.Units.count() > 0 {
+					if source == g.id && f.Owner == g.id {
+						return g.addHome(destination, in.Units)
+					}
+					return g.exec("INSERT INTO groups_abroad(owner,controller,province,units,moved_at,return_at) VALUES($1,$2,$3,$4,$5,$6)", f.Owner, g.id, destination, in.Units.array(), g.out.Tick, until)
+				}
+				return nil
 			}
 			if err := g.capture(in.ToID, target, true); err != nil {
 				return err
@@ -247,7 +256,7 @@ func (g turn) strike(p int, target int64, kind string, defenders []force) error 
 		}
 		damage, chance = 6, 40
 		err = g.spend(25000, 0, 3500)
-		if defenders[0].Level >= 3 {
+		if len(defenders) > 0 && defenders[0].Level >= 3 {
 			damage *= .8
 		}
 	case "strategic":
@@ -262,7 +271,7 @@ func (g turn) strike(p int, target int64, kind string, defenders []force) error 
 	if err != nil {
 		return err
 	}
-	if chance > 0 && !defenders[0].Short && slices.Contains(buildings, "air_defense") && draw(g.seed("shield"), 100) < chance {
+	if chance > 0 && len(defenders) > 0 && !defenders[0].Short && slices.Contains(buildings, "air_defense") && draw(g.seed("shield"), 100) < chance {
 		if err := g.note(g.id, "Удар перехвачен."); err != nil {
 			return err
 		}

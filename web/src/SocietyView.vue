@@ -156,7 +156,7 @@ const choices = ["yes", "no"] as const;
             >
               {{ authorLabel(m) }}
             </button>
-            <div v-if="m.poll" class="msg-poll-tag">Опрос · 8 дн.</div>
+            <div v-if="m.poll" class="msg-poll-tag">Опрос на 8 дней</div>
             <div class="msg-text">{{ m.body }}</div>
             <div v-if="m.poll" class="msg-poll-opts">
               <button
