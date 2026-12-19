@@ -109,6 +109,11 @@ function markChatSeen() {
     } catch {}
   }
 }
+const selected = ref(1),
+  full = ref(false),
+  error = ref(""),
+  busy = ref(false),
+  tab = ref("Город");
 const unreadChat = computed(() => {
   const st = state.value;
   if (!st?.country || !st.latestChatId) return false;
@@ -134,12 +139,6 @@ function locate(id: number) {
   if (id > 0) selected.value = id;
   tab.value = "Город";
 }
-
-const selected = ref(1),
-  full = ref(false),
-  error = ref(""),
-  busy = ref(false),
-  tab = ref("Город");
 const country = computed(() => state.value?.country);
 const declineDays = computed(() =>
   Math.max(country.value?.hungerDays ?? 0, country.value?.idleDays ?? 0),

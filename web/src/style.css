@@ -101,13 +101,13 @@ header {
     display: none;
   }
 }
-strong {
+header strong {
   font: 600 23px var(--serif);
   display: flex;
   align-items: center;
   gap: 12px;
 }
-strong svg {
+header strong svg {
   color: var(--gold);
   width: 29px;
   height: 29px;
@@ -173,7 +173,7 @@ button svg {
   right: 20px;
   top: 20px;
 }
-aside {
+aside.province-sheet {
   background: var(--paper);
   padding: 28px;
   overflow: auto;
@@ -243,14 +243,14 @@ input[type="range"] {
     padding: 0 16px;
     height: 54px;
   }
-  strong {
+  header strong {
     font-size: 19px;
     gap: 8px;
   }
-  strong svg {
+  header strong svg {
     width: 24px;
   }
-  aside {
+  aside.province-sheet {
     padding: 16px 18px max(16px, env(safe-area-inset-bottom));
     max-height: 49dvh;
   }
@@ -361,14 +361,14 @@ button:not(:disabled):hover {
   border-top: 1px solid #d5dacd;
   margin-top: 22px;
 }
-aside .res svg,
+aside.province-sheet .res svg,
 .building b svg {
   color: #a57511;
 }
-aside .res span:nth-child(2) svg {
+aside.province-sheet .res span:nth-child(2) svg {
   color: #57793b;
 }
-aside .res span:last-child svg {
+aside.province-sheet .res span:last-child svg {
   color: #467681;
 }
 .description {
@@ -590,7 +590,7 @@ form p {
     width: 30px;
     height: 20px;
   }
-  aside {
+  aside.province-sheet {
     max-height: 52dvh;
   }
   .day {
@@ -627,7 +627,7 @@ form p {
     grid-template-columns: minmax(0, 1fr) 320px;
     grid-template-rows: auto minmax(0, 1fr);
   }
-  aside {
+  aside.province-sheet {
     max-height: none;
   }
 }
@@ -758,7 +758,7 @@ form p {
     padding: 9px 2px;
   }
 }
-aside {
+aside.province-sheet {
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -773,7 +773,7 @@ aside {
   margin: -4px;
   flex: 1 1 auto;
 }
-aside nav {
+aside.province-sheet nav {
   flex-shrink: 0;
 }
 .local {
@@ -799,7 +799,7 @@ aside nav {
   .slots + h2 {
     margin-top: 12px;
   }
-  aside nav {
+  aside.province-sheet nav {
     margin-bottom: 10px;
   }
   .panel {

@@ -1,9 +1,17 @@
 package server
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"hegemony/internal/world"
 )
 
@@ -299,5 +307,109 @@ func TestV3ProfileAndFinalReveal(t *testing.T) {
 	}
 	if err := json.Unmarshal(pRaw, &prof); err != nil || prof.Actor != 1 || prof.IsMe || prof.Stats.CountriesFounded != 1 || prof.Stats.Wins != 1 {
 		t.Fatalf("unexpected profile response: %s err=%v", string(pRaw), err)
+	}
+}
+
+func TestV3ProfileEnumerationBlocked(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := t.Context()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	app := &Server{Pool: pool, Admin: AdminConfig{Mode: "local", TelegramID: 9990001}}
+	if _, err := pool.Exec(ctx, "DELETE FROM public.room_members WHERE room_id IN (SELECT id FROM public.rooms WHERE name LIKE 'EnumTest%')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "DELETE FROM public.rooms WHERE name LIKE 'EnumTest%'"); err != nil {
+		t.Fatal(err)
+	}
+	mkDigest := func(tok string) []byte {
+		d := sha256.Sum256([]byte(tok))
+		return d[:]
+	}
+	strangerTok := "enum_tok_stranger_test_0001"
+	coplayerTok := "enum_tok_coplayer_test_0002"
+	targetTok := "enum_tok_target_test_0003"
+	adminTok := "enum_tok_admin_test_0004"
+
+	var targetID, coplayerID, strangerID, adminID int64
+	if err := pool.QueryRow(ctx, "INSERT INTO public.profiles(digest, display_name, show_username, telegram_username, banned) VALUES($1, 'Target User', true, 'target_u', true) RETURNING id", mkDigest(targetTok)).Scan(&targetID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "INSERT INTO public.profiles(digest, display_name) VALUES($1, 'Coplayer User') RETURNING id", mkDigest(coplayerTok)).Scan(&coplayerID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "INSERT INTO public.profiles(digest, display_name) VALUES($1, 'Stranger User') RETURNING id", mkDigest(strangerTok)).Scan(&strangerID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "INSERT INTO public.profiles(digest, display_name) VALUES($1, 'Admin User') RETURNING id", mkDigest(adminTok)).Scan(&adminID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO public.player_links(telegram_id, actor) VALUES(9990001, $1) ON CONFLICT (telegram_id) DO UPDATE SET actor=$1", adminID); err != nil {
+		t.Fatal(err)
+	}
+	var roomID int64
+	code := fmt.Sprintf("enum%04d", targetID%10000)
+	if err := pool.QueryRow(ctx, `INSERT INTO public.rooms(code, name, visibility, host_actor, max_players, bots_count, season_days, tick_interval_minutes, status, map_config, map_stats, map_data)
+		VALUES($1, 'EnumTest Room', 'private', $2, 4, 0, 10, 60, 'lobby', '{}'::jsonb, '{}'::jsonb, '{}'::jsonb) RETURNING id`, code, targetID).Scan(&roomID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO public.room_members(room_id, actor, role) VALUES($1,$2,'host'),($1,$3,'player')", roomID, targetID, coplayerID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), "DELETE FROM public.room_members WHERE room_id=$1", roomID)
+		_, _ = pool.Exec(context.Background(), "DELETE FROM public.rooms WHERE id=$1", roomID)
+		_, _ = pool.Exec(context.Background(), "DELETE FROM public.player_links WHERE telegram_id=9990001")
+		_, _ = pool.Exec(context.Background(), "DELETE FROM public.profiles WHERE id IN ($1,$2,$3,$4)", targetID, coplayerID, strangerID, adminID)
+	})
+
+	srv := httptest.NewServer(app.Handler())
+	t.Cleanup(srv.Close)
+
+	reqProfile := func(tok string, id int64) (int, []byte) {
+		req, _ := http.NewRequest("GET", fmt.Sprintf("%s/api/v1/players/%d/profile", srv.URL, id), nil)
+		req.AddCookie(&http.Cookie{Name: "hegemony", Value: tok})
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, b
+	}
+
+	// 1. Unrelated stranger cannot look up target by sequential ID.
+	if st, body := reqProfile(strangerTok, targetID); st != 404 {
+		t.Fatalf("expected 404 for stranger lookup, got %d: %s", st, string(body))
+	}
+	// 2. Co-player in shared room gets 200, but banned status is hidden.
+	st, body := reqProfile(coplayerTok, targetID)
+	if st != 200 {
+		t.Fatalf("expected 200 for co-player lookup, got %d: %s", st, string(body))
+	}
+	var cp struct {
+		Actor  int64 `json:"actor"`
+		Banned bool  `json:"banned"`
+	}
+	if err := json.Unmarshal(body, &cp); err != nil || cp.Actor != targetID || cp.Banned {
+		t.Fatalf("co-player should not see banned flag: %s err=%v", string(body), err)
+	}
+	// 3. Banned target cannot query profiles (blocked with 403).
+	if st, body := reqProfile(targetTok, targetID); st != 403 {
+		t.Fatalf("expected 403 for banned viewer, got %d: %s", st, string(body))
+	}
+	// 4. Global admin gets 200 and sees banned flag.
+	st, body = reqProfile(adminTok, targetID)
+	if st != 200 {
+		t.Fatalf("expected 200 for admin lookup, got %d: %s", st, string(body))
+	}
+	if err := json.Unmarshal(body, &cp); err != nil || cp.Actor != targetID || !cp.Banned {
+		t.Fatalf("admin should see banned flag: %s err=%v", string(body), err)
 	}
 }

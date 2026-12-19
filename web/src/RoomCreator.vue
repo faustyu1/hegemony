@@ -138,14 +138,21 @@ async function submit() {
   }
   saving.value = true;
   error.value = "";
+  const safeMax = Math.max(2, Math.min(64, Math.round(Number(maxPlayers.value) || 12)));
+  const safeBots = Math.max(
+    0,
+    Math.min(12, Math.min(Math.round(Number(botsCount.value) || 0), safeMax - 1)),
+  );
+  const safeDays = Math.max(5, Math.min(365, Math.round(Number(seasonDays.value) || 60)));
+  const safeTick = Math.max(1, Math.min(1440, Math.round(Number(tickIntervalMinutes.value) || 180)));
   const payload: RoomConfigInput = {
     name: trimmed,
     visibility: visibility.value,
-    maxPlayers: maxPlayers.value,
-    botsCount: Math.max(0, Math.min(12, Math.min(botsCount.value, maxPlayers.value - 1))),
+    maxPlayers: safeMax,
+    botsCount: safeBots,
     allowLateJoin: allowLateJoin.value,
-    seasonDays: seasonDays.value,
-    tickIntervalMinutes: tickIntervalMinutes.value,
+    seasonDays: safeDays,
+    tickIntervalMinutes: safeTick,
     nightPause: nightPause.value,
     mapConfig: { ...mapConfig.value },
     antiBot: antiBot.value.enabled
@@ -230,26 +237,25 @@ async function submit() {
             </div>
           </div>
 
-          <div class="row-2">
+          <div class="row-3">
             <label class="field">
-              <span>Макс. игроков</span>
+              <span>Игроков</span>
               <input v-model.number="maxPlayers" type="number" min="2" max="64">
             </label>
             <label class="field">
-              <span>Дней в сезоне</span>
+              <span>ИИ-ботов</span>
+              <input
+                v-model.number="botsCount"
+                type="number"
+                min="0"
+                :max="Math.min(12, Math.max(0, maxPlayers - 1))"
+              >
+            </label>
+            <label class="field">
+              <span>Дней сезона</span>
               <input v-model.number="seasonDays" type="number" min="5" max="365">
             </label>
           </div>
-
-          <label class="field">
-            <span>ИИ-ботов при старте (0–12)</span>
-            <input
-              v-model.number="botsCount"
-              type="number"
-              min="0"
-              :max="Math.min(12, Math.max(0, maxPlayers - 1))"
-            >
-          </label>
 
           <label class="check-row">
             <input v-model="allowLateJoin" type="checkbox">
@@ -398,12 +404,12 @@ async function submit() {
           </div>
         </section>
 
-        <button type="submit" class="primary-cta" :disabled="saving || generating">
+        <button type="submit" class="primary-cta mobile-submit" :disabled="saving || generating">
           {{ saving ? "Сохраняем…" : editing ? "Сохранить изменения" : "Создать комнату" }}
         </button>
       </form>
 
-      <aside class="creator-preview">
+      <div class="creator-preview">
         <div class="preview-box">
           <MapPreviewCanvas :map="preview" :water-mode="mapConfig.waterMode" :loading="generating" />
         </div>
@@ -418,7 +424,15 @@ async function submit() {
           <div><strong>{{ stats.rivers }}</strong><span>рек</span></div>
           <div><strong>{{ stats.special }}</strong><span>бонусных</span></div>
         </div>
-      </aside>
+        <button
+          type="button"
+          class="primary-cta desktop-submit"
+          :disabled="saving || generating"
+          @click="submit"
+        >
+          {{ saving ? "Сохраняем…" : editing ? "Сохранить изменения" : "Создать комнату" }}
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -512,13 +526,14 @@ async function submit() {
   gap: 16px;
 }
 .card {
-  background: var(--card);
+  background: var(--pill);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
-  padding: 16px;
+  padding: 15px 16px;
+  box-shadow: 0 2px 10px rgba(24, 48, 59, 0.05);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
 }
 .card h2 {
   margin: 0;
@@ -545,7 +560,9 @@ async function submit() {
 }
 .label-row strong {
   color: var(--ink);
-  font: 600 14px / 1.2 inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 input[type="text"],
@@ -553,13 +570,17 @@ input[type="number"] {
   padding: 8px 12px;
   min-height: 40px;
   margin-top: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid var(--line);
-  background: var(--paper);
+  background: #fffdf8;
   color: var(--ink);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
   width: 100%;
+}
+input[type="text"]:focus,
+input[type="number"]:focus {
+  border-color: var(--ink);
 }
 input[type="range"] {
   width: 100%;
@@ -569,6 +590,12 @@ input[type="range"] {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+.row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
 }
 .seg {
   display: grid;
@@ -619,7 +646,7 @@ input[type="range"] {
   background: var(--paper);
   color: var(--ink);
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 6px;
   transition:
@@ -627,13 +654,17 @@ input[type="range"] {
     border-color 0.14s;
 }
 .tick-grid button strong {
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
+  line-height: 1.2;
 }
 .tick-grid button small {
+  display: inline;
+  margin-top: 0;
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .tick-grid button.active small,
 .mode-grid button.active small {
@@ -647,16 +678,21 @@ input[type="range"] {
 .mode-grid button {
   flex-direction: column;
   align-items: flex-start;
-  padding: 9px 12px;
+  text-align: left;
+  padding: 10px 12px;
   gap: 3px;
 }
 .mode-grid button strong {
-  font: 600 13px / 1.2 inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.2;
 }
 .mode-grid button small {
+  margin-top: 0;
   font-size: 12px;
   font-weight: 400;
   color: var(--muted);
+  line-height: 1.25;
 }
 .check-row {
   display: flex;
@@ -688,16 +724,25 @@ input[type="range"] {
   font-weight: 550;
 }
 .primary-cta {
-  padding: 12px 20px;
-  border-radius: 8px;
+  width: 100%;
+  padding: 13px 20px;
+  min-height: 46px;
+  border-radius: 12px;
   border: none;
   background: var(--ink);
   color: var(--paper);
   font-size: 15px;
   font-weight: 600;
+  box-shadow: var(--shadow-pill);
   transition:
     background 0.15s cubic-bezier(0.2, 0.8, 0.2, 1),
     transform 0.1s;
+}
+.mobile-submit {
+  display: none;
+}
+.desktop-submit {
+  display: inline-flex;
 }
 .primary-cta:hover:not(:disabled) {
   background: #174959;
@@ -718,22 +763,23 @@ input[type="range"] {
 }
 .creator-preview {
   position: sticky;
-  top: 76px;
+  top: 78px;
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 .preview-box {
-  height: clamp(380px, 68dvh, 660px);
+  height: clamp(360px, 64dvh, 620px);
 }
 .stats-bar {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
-  background: var(--card);
+  background: var(--pill);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   padding: 12px;
+  box-shadow: 0 2px 10px rgba(24, 48, 59, 0.05);
 }
 .stats-bar div {
   display: flex;
@@ -743,7 +789,9 @@ input[type="range"] {
   gap: 2px;
 }
 .stats-bar strong {
-  font-size: 18px;
+  font-family: var(--serif);
+  font-size: 19px;
+  font-weight: 600;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
@@ -754,15 +802,21 @@ input[type="range"] {
 @media (max-width: 960px) {
   .creator-grid {
     grid-template-columns: 1fr;
-    gap: 16px;
+    gap: 14px;
     padding: 14px 14px 36px;
   }
   .creator-preview {
     position: static;
     order: -1;
   }
+  .desktop-submit {
+    display: none;
+  }
+  .mobile-submit {
+    display: inline-flex;
+  }
   .preview-box {
-    height: 320px;
+    height: 300px;
   }
   .stats-bar {
     grid-template-columns: repeat(3, minmax(0, 1fr));

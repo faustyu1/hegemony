@@ -239,7 +239,7 @@ onUnmounted(() => {
           </div>
         </section>
 
-        <aside class="side-col">
+        <div class="side-col">
           <div class="panel">
             <div class="panel-head">
               <h2><Users :size="17" /> Участники</h2>
@@ -295,7 +295,7 @@ onUnmounted(() => {
               </button>
             </template>
           </div>
-        </aside>
+        </div>
       </div>
     </div>
 
@@ -467,7 +467,10 @@ onUnmounted(() => {
   gap: 4px;
 }
 .rules-strip strong {
-  font: 600 14px / 1.3 inherit;
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
 .side-col {

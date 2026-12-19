@@ -217,7 +217,7 @@ type playerProfileDTO struct {
 }
 
 func (s *Server) handlePlayerProfile(w http.ResponseWriter, r *http.Request) (any, error) {
-	viewer, err := s.profile(w, r, false)
+	viewer, err := s.profile(w, r, true)
 	if err != nil {
 		return nil, err
 	}
@@ -226,16 +226,48 @@ func (s *Server) handlePlayerProfile(w http.ResponseWriter, r *http.Request) (an
 		return nil, invalid
 	}
 	ctx := r.Context()
+	isAdmin := s.isGlobalAdmin(ctx, viewer)
+	isMe := viewer == target
+	var curSchema string
+	_ = s.Pool.QueryRow(ctx, "SELECT current_schema()").Scan(&curSchema)
+
+	// Block arbitrary user lookup by sequential ID: viewers can only inspect
+	// their own profile, profiles of players they share a room with, or any
+	// profile if the viewer is a global administrator.
+	if !isMe && !isAdmin {
+		if curSchema == "public" {
+			var sharesRoom bool
+			err := s.Pool.QueryRow(ctx, `SELECT EXISTS (
+				SELECT 1 FROM public.room_members a
+				JOIN public.room_members b ON a.room_id = b.room_id
+				WHERE a.actor = $1 AND b.actor = $2
+			)`, viewer, target).Scan(&sharesRoom)
+			if err != nil || !sharesRoom {
+				return nil, problem{"not_found", "Игрок не найден.", 404}
+			}
+		} else {
+			var inSameWorld bool
+			err := s.Pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM members WHERE tg_id = $1)", target).Scan(&inSameWorld)
+			if err != nil || !inSameWorld {
+				return nil, problem{"not_found", "Игрок не найден.", 404}
+			}
+		}
+	}
+
 	var out playerProfileDTO
 	var rawDisp, rawUser string
+	var banned bool
 	err = s.Pool.QueryRow(ctx, `SELECT id, coalesce(telegram_username,''), coalesce(display_name,''),
 		show_username, coalesce(avatar_url,''), has_avatar, is_premium, created_at, banned
 		FROM profiles WHERE id=$1`, target).
-		Scan(&out.Actor, &rawUser, &rawDisp, &out.ShowUsername, &out.AvatarURL, &out.HasAvatar, &out.IsPremium, &out.CreatedAt, &out.Banned)
+		Scan(&out.Actor, &rawUser, &rawDisp, &out.ShowUsername, &out.AvatarURL, &out.HasAvatar, &out.IsPremium, &out.CreatedAt, &banned)
 	if err != nil {
 		return nil, problem{"not_found", "Игрок не найден.", 404}
 	}
-	out.IsMe = viewer == target
+	out.IsMe = isMe
+	if isMe || isAdmin {
+		out.Banned = banned
+	}
 	if out.IsMe || out.ShowUsername {
 		out.Username = rawUser
 	}
@@ -251,15 +283,16 @@ func (s *Server) handlePlayerProfile(w http.ResponseWriter, r *http.Request) (an
 		out.DisplayName = actorLabel(out.Actor, "")
 	}
 
-	// Collect stats across all room schemas the player participated in (or current schema in tests).
-	var curSchema string
-	_ = s.Pool.QueryRow(ctx, "SELECT current_schema()").Scan(&curSchema)
+	// Collect stats across rooms visible to the viewer (public or shared, or all for self/admin).
 	var schemas []string
 	if curSchema == "public" {
 		rows, qerr := s.Pool.Query(ctx, `SELECT r.status, coalesce(r.schema_name,'')
 			FROM public.rooms r
 			JOIN public.room_members rm ON rm.room_id=r.id
-			WHERE rm.actor=$1`, target)
+			WHERE rm.actor=$1
+				AND ($3 OR $1=$2 OR r.visibility='public' OR EXISTS (
+					SELECT 1 FROM public.room_members vm WHERE vm.room_id=r.id AND vm.actor=$2
+				))`, target, viewer, isAdmin)
 		if qerr == nil {
 			for rows.Next() {
 				var st, sn string

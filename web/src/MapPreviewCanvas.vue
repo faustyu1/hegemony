@@ -224,9 +224,10 @@ function resize() {
   h = rect.height;
   if (sizeChanged) {
     const first = canvas.width <= 1 || canvas.height <= 1;
+    const wasAtFit = fitScale > 0 && Math.abs(scale - fitScale) < fitScale * 0.05;
     canvas.width = nextW;
     canvas.height = nextH;
-    computeBounds(first);
+    computeBounds(first || wasAtFit);
     draw();
   }
 }
@@ -323,7 +324,7 @@ onUnmounted(() => {
     <div v-if="!hideOverlay" class="preview-legend">
       <span><i class="dot chernozem" />Чернозём</span>
       <span><i class="dot ore" />Руда</span>
-      <span><i class="dot trade" />Торговый</span>
+      <span><i class="dot is-trade" />Торговый</span>
       <span><i class="dot grand" />Великий узел</span>
       <span><i class="line river" />Река</span>
     </div>
@@ -414,6 +415,7 @@ canvas:active {
   height: 9px;
   border-radius: 50%;
   display: inline-block;
+  flex-shrink: 0;
 }
 .dot.chernozem {
   background: #3f7d4d;
@@ -421,7 +423,7 @@ canvas:active {
 .dot.ore {
   background: #8a5a3b;
 }
-.dot.trade {
+.dot.is-trade {
   background: #c98b1e;
 }
 .dot.grand {
@@ -436,5 +438,6 @@ canvas:active {
   border-radius: 2px;
   background: #3886a3;
   display: inline-block;
+  flex-shrink: 0;
 }
 </style>
