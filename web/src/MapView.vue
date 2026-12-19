@@ -20,7 +20,12 @@ import { type Model, type Province, request, type State } from "./api";
 import { atlas } from "./atlas";
 import { readCamera, saveCamera } from "./camera";
 
-const props = defineProps<{ state: State; current: Province; full: boolean }>();
+const props = defineProps<{
+  state: State;
+  current: Province;
+  full: boolean;
+  compact?: boolean;
+}>();
 const emit = defineEmits<{ select: [id: number]; expand: [] }>();
 const el = ref<HTMLCanvasElement>();
 const initialCamera = readCamera(props.state);
@@ -157,8 +162,8 @@ function changed() {
   saveTimer = window.setTimeout(persist, 150);
 }
 function viewCenterX() {
-  if (!props.full && w > 740) {
-    const dock = Math.min(405, Math.max(340, w * 0.27)) + 16;
+  if (!props.full && !props.compact && w > 740) {
+    const dock = Math.min(400, Math.max(340, w * 0.27)) + 16;
     return Math.max(120, (w - dock) / 2);
   }
   return w / 2;
@@ -210,13 +215,17 @@ function draw() {
     }
     if (path && (cur || hover === p.id)) {
       c.lineJoin = "round";
-      c.lineWidth = (cur ? 5 : 2) / scale;
-      c.strokeStyle = "#183f3b";
+      c.lineWidth = (cur ? 6.5 : 2.5) / scale;
+      c.strokeStyle = cur ? "rgba(255, 248, 224, 0.9)" : "rgba(255, 255, 255, 0.65)";
       c.stroke(path);
-      c.fillStyle = p.ruin ? "#132c401a" : cur ? "#ffde8066" : "#fff7b833";
+      c.fillStyle = p.ruin
+        ? "#192d3514"
+        : cur
+          ? "rgba(255, 243, 194, 0.34)"
+          : "rgba(255, 250, 228, 0.24)";
       c.fill(path);
-      c.lineWidth = (cur ? 2.8 : 1) / scale;
-      c.strokeStyle = cur ? "#ffdc75" : "#fffae4";
+      c.lineWidth = (cur ? 2.6 : 1.2) / scale;
+      c.strokeStyle = cur ? "#c99636" : "#263c44";
       c.stroke(path);
     }
   }
@@ -282,18 +291,18 @@ function draw() {
       c.stroke(banner);
       c.restore();
     } else if (selected || p.capital) {
-      c.fillStyle = "#153a40";
-      c.strokeStyle = "#ffda78";
-      c.lineWidth = 1.5;
+      c.fillStyle = selected ? "#172e39" : "#f8f4ea";
+      c.strokeStyle = selected ? "#e3ba61" : "#2b424a";
+      c.lineWidth = 1.6;
       c.beginPath();
       c.arc(px, py, 11, 0, 7);
       c.fill();
       c.stroke();
-      c.fillStyle = "#ffda78";
-      c.font = "16px Georgia";
+      c.fillStyle = selected ? "#f4cc6c" : "#18303b";
+      c.font = "14px Georgia";
       c.fillText(p.capital ? "♛" : "✦", px, py + 0.5);
     }
-    c.font = `${selected ? "600 14px" : "500 11px"} "Literata Variable",serif`;
+    c.font = `${selected ? "600 13.5px" : "500 11px"} "Golos Text Variable",sans-serif`;
     const label = p.ruin ? `Руины · ${p.ruin.name}` : (p.ownerName ?? p.name);
     if (symbols.value && (p.soldiers !== undefined || p.intel) && scale >= 0.78) {
       const badge =
@@ -301,13 +310,16 @@ function draw() {
       const offset = selected || p.capital ? 22 : 0;
       const len = Math.max(22, 10 + badge.length * 7);
       c.save();
-      c.fillStyle = "#153a40";
+      c.fillStyle = "#f9f6ee";
+      c.strokeStyle = "rgba(25, 45, 53, 0.36)";
+      c.lineWidth = 1;
       c.beginPath();
-      c.roundRect(px - len / 2, py + offset - 8, len, 16, 5);
+      c.roundRect(px - len / 2, py + offset - 8, len, 16, 8);
       c.fill();
-      c.fillStyle = "#f8f6df";
+      c.stroke();
+      c.fillStyle = "#18303b";
       c.font = '600 11px "Golos Text Variable"';
-      c.fillText(badge, px, py + offset);
+      c.fillText(badge, px, py + offset + 0.5);
       c.restore();
     }
     if (symbols.value && p.port && scale >= 0.95) {
@@ -345,18 +357,24 @@ function draw() {
     const width = Math.min(168, c.measureText(label).width + 18);
     const ly = py + (selected && p.ruin ? -40 : selected || p.capital ? -30 : 34);
     if (selected || p.capital) {
-      c.fillStyle = "#103440f5";
+      c.save();
+      c.fillStyle = selected ? "#18303b" : "rgba(249, 246, 238, 0.94)";
+      c.strokeStyle = selected ? "#18303b" : "rgba(24, 48, 59, 0.24)";
+      c.lineWidth = 1;
       c.beginPath();
-      c.roundRect(px - width / 2, ly - 13, width, 27, 6);
+      c.roundRect(px - width / 2, ly - 12, width, 24, 12);
       c.fill();
-      c.fillStyle = "#fff9df";
+      c.stroke();
+      c.fillStyle = selected ? "#f9f6ee" : "#18303b";
+      c.fillText(label, px, ly + 0.5, width - 14);
+      c.restore();
     } else {
-      c.strokeStyle = "#ecedd6";
+      c.strokeStyle = "rgba(249, 246, 238, 0.92)";
       c.lineWidth = 3;
       c.strokeText(label, px, ly);
-      c.fillStyle = "#223c33";
+      c.fillStyle = "#1c333c";
+      c.fillText(label, px, ly, width - 12);
     }
-    c.fillText(label, px, ly, width - 12);
   }
 }
 function redraw() {
@@ -397,7 +415,9 @@ function resize() {
   }
   base = Math.max(0.68, Math.min(w / 1260, h / 900));
   const availW =
-    !props.full && w > 740 ? Math.max(240, w - Math.min(405, Math.max(340, w * 0.27)) - 32) : w;
+    !props.full && !props.compact && w > 740
+      ? Math.max(240, w - Math.min(400, Math.max(340, w * 0.27)) - 32)
+      : w;
   fit = Math.min(availW / map.width, h / map.height) * 0.92;
   if (initial) {
     x = props.current.center.x;
@@ -492,7 +512,7 @@ watch(lens, (v) => {
   redraw();
 });
 watch(
-  () => props.full,
+  () => [props.full, props.compact],
   () => {
     resize();
     redraw();

@@ -275,10 +275,10 @@ async function exportSave() {
   overflow: hidden;
 }
 .modal-head {
-  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
-  color: var(--paper);
-  border-bottom: 1px solid rgba(227, 186, 97, 0.34);
-  padding: 14px 18px;
+  background: var(--pill);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  padding: 15px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -290,7 +290,7 @@ async function exportSave() {
   gap: 12px;
 }
 .accent {
-  color: var(--gold);
+  color: var(--amber);
 }
 .head-title h2 {
   margin: 0;
@@ -299,15 +299,16 @@ async function exportSave() {
 .head-title p {
   margin: 4px 0 0;
   font-size: 13px;
-  color: rgba(250, 248, 239, 0.78);
+  color: var(--muted);
 }
 .close-btn {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--paper);
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  border-radius: 50%;
+  background: #ece7da;
+  border: 1px solid var(--line);
+  color: var(--ink);
 }
 .modal-body {
   padding: 18px;

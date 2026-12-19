@@ -281,14 +281,14 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
   box-shadow: 0 24px 64px rgba(4, 16, 22, 0.52);
 }
 .pm-head {
-  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
-  color: var(--paper);
-  padding: 16px 20px;
+  background: var(--pill);
+  color: var(--ink);
+  padding: 18px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-bottom: 1px solid rgba(227, 186, 97, 0.34);
+  border-bottom: 1px solid var(--line);
 }
 .pm-ident {
   display: flex;
@@ -344,7 +344,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
 .pm-meta p {
   margin: 3px 0 0;
   font-size: 12.5px;
-  color: #bdd8d4;
+  color: var(--muted);
   display: flex;
   flex-wrap: wrap;
   gap: 2px 10px;
@@ -353,13 +353,14 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
   width: 34px;
   height: 34px;
   min-height: 34px;
-  border-radius: 8px;
-  background: #ffffff14;
-  color: var(--paper);
+  border-radius: 50%;
+  background: #ece7da;
+  border: 1px solid var(--line);
+  color: var(--ink);
   flex-shrink: 0;
 }
 .pm-close:hover {
-  background: #ffffff28;
+  background: #e1dac8;
 }
 .pm-body {
   padding: 18px 20px 20px;

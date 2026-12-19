@@ -7,11 +7,13 @@ import {
   Check,
   Coins,
   Factory,
+  Globe,
   House,
   Landmark,
   Link2,
   MapPin,
   RefreshCw,
+  Scale,
   Shield,
   Smile,
   Tent,
@@ -438,6 +440,14 @@ const provinces = computed(
 const tabs = computed(() =>
   country.value ? ["Город", "Казна", "Биржа", "Мир"] : ["Город", "Вступить", "Мир"],
 );
+const tabIcons: Record<string, typeof Castle> = {
+  Город: Castle,
+  Казна: Landmark,
+  Биржа: Scale,
+  Мир: Globe,
+  Вступить: Users,
+};
+const isCompactCity = computed(() => tab.value === "Город" && !!country.value && !current.value?.ruin);
 const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !== "terrain"));
 </script>
 <template>
@@ -477,53 +487,49 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
       syncRoomUrl('');
     "
   />
-  <main v-else-if="view === 'game' && state && current" :class="{ full }">
+  <main v-else-if="view === 'game' && state && current" :class="{ full, 'compact-mode': isCompactCity }">
     <header v-show="!full" class="hud-bar">
       <div class="hud-left">
-        <div class="hud-crest">
-          <button type="button" class="hud-back" title="В лобби" aria-label="В лобби" @click="goHub">
-            <ArrowLeft :size="16" />
-          </button>
-          <span class="hud-sep" aria-hidden="true" />
-          <strong v-if="!country" class="hud-nation"
-            ><BrandMark :size="20" /><span>Гегемония</span></strong
-          >
-          <button
-            v-else
-            type="button"
-            class="hud-nation"
-            :title="`К столице · ${country.name}`"
-            @click="
-              selected = country.capitalId || selected;
-              tab = 'Город';
-            "
-          >
-            <FlagMark :color="country.color" :pattern="country.flag" />
-            <span>{{ country.name }}</span>
-          </button>
-        </div>
+        <button type="button" class="hud-pill-icon" title="В лобби" aria-label="В лобби" @click="goHub">
+          <ArrowLeft :size="16" />
+        </button>
+        <strong v-if="!country" class="hud-pill-brand"
+          ><BrandMark :size="20" /><span>Гегемония</span></strong
+        >
+        <button
+          v-else
+          type="button"
+          class="hud-pill-brand"
+          :title="`К столице · ${country.name}`"
+          @click="
+            selected = country.capitalId || selected;
+            tab = 'Город';
+          "
+        >
+          <FlagMark :color="country.color" :pattern="country.flag" />
+          <span>{{ country.name }}</span>
+        </button>
       </div>
 
       <div class="hud-center">
-        <div
-          v-if="country"
-          class="hud-res"
-          :class="{ warn: state.forecast?.starving || state.forecast?.shortage }"
-        >
-          <span title="Золото"><Coins :size="16" /><b>{{ amount(country.gold) }}</b></span>
-          <span title="Провизия" :class="{ danger: state.forecast?.starving }">
+        <template v-if="country">
+          <span class="res-pill gold" title="Золото">
+            <Coins :size="16" /><b>{{ amount(country.gold) }}</b>
+          </span>
+          <span class="res-pill food" :class="{ danger: state.forecast?.starving }" title="Провизия">
             <Wheat :size="16" /><b>{{ amount(country.food) }}</b>
           </span>
-          <span title="Промышленность" :class="{ danger: state.forecast?.shortage }">
+          <span
+            class="res-pill ind"
+            :class="{ danger: state.forecast?.shortage }"
+            title="Промышленность"
+          >
             <Factory :size="16" /><b>{{ amount(country.industry) }}</b>
           </span>
-        </div>
+        </template>
         <div v-else class="hud-spectator">
           Наблюдатель<template v-if="state.roomName"> · {{ state.roomName }}</template>
         </div>
-      </div>
-
-      <div class="hud-right">
         <div class="hud-clock">
           <DayClock
             v-if="state.clock && !state.final"
@@ -534,40 +540,48 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
           />
           <span v-else class="hud-final-pill">Финал · Д. {{ state.tick }}</span>
         </div>
+      </div>
 
-        <div class="hud-dock">
-          <button
-            v-if="state.isHost || state.isAdmin"
-            type="button"
-            class="gold"
-            title="Пульт хоста"
-            aria-label="Пульт хоста"
-            @click="hostPanel = true"
-          >
-            <Shield :size="16" />
-          </button>
-          <button
-            type="button"
-            :class="{ ok: copiedRoomLink }"
-            :title="copiedRoomLink ? 'Ссылка скопирована' : 'Скопировать ссылку на комнату'"
-            aria-label="Скопировать ссылку на комнату"
-            @click="copyCurrentRoomLink"
-          >
-            <Check v-if="copiedRoomLink" :size="16" /><Link2 v-else :size="16" />
-          </button>
-          <button type="button" title="Вики по игре" aria-label="Вики по игре" @click="wiki = true">
-            <BookOpen :size="16" />
-          </button>
-          <button
-            type="button"
-            :class="{ spin: loading }"
-            title="Обновить карту"
-            aria-label="Обновить карту"
-            @click="load()"
-          >
-            <RefreshCw :size="15" />
-          </button>
-        </div>
+      <div class="hud-right">
+        <button
+          v-if="state.isHost || state.isAdmin"
+          type="button"
+          class="hud-pill-icon gold"
+          title="Пульт хоста"
+          aria-label="Пульт хоста"
+          @click="hostPanel = true"
+        >
+          <Shield :size="16" />
+        </button>
+        <button
+          type="button"
+          class="hud-pill-icon"
+          :class="{ ok: copiedRoomLink }"
+          :title="copiedRoomLink ? 'Ссылка скопирована' : 'Скопировать ссылку на комнату'"
+          aria-label="Скопировать ссылку на комнату"
+          @click="copyCurrentRoomLink"
+        >
+          <Check v-if="copiedRoomLink" :size="16" /><Link2 v-else :size="16" />
+        </button>
+        <button
+          type="button"
+          class="hud-pill-icon"
+          title="Вики по игре"
+          aria-label="Вики по игре"
+          @click="wiki = true"
+        >
+          <BookOpen :size="16" />
+        </button>
+        <button
+          type="button"
+          class="hud-pill-icon"
+          :class="{ spin: loading }"
+          title="Обновить карту"
+          aria-label="Обновить карту"
+          @click="load()"
+        >
+          <RefreshCw :size="15" />
+        </button>
 
         <button
           v-if="me"
@@ -587,9 +601,16 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
         </button>
       </div>
     </header>
-    <MapView :state="state" :current="current" :full="full" @select="locate" @expand="full = !full" />
-    <ProvinceSheet v-show="!full" :caption="current.name">
-      <nav class="play-tabs">
+    <MapView
+      :state="state"
+      :current="current"
+      :full="full"
+      :compact="isCompactCity"
+      @select="locate"
+      @expand="full = !full"
+    />
+    <ProvinceSheet v-show="!full" :class="{ 'compact-sheet': isCompactCity }" :caption="current.name">
+      <nav class="play-tabs mobile-only-tabs">
         <button
           type="button"
           v-for="t in tabs"
@@ -778,19 +799,26 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
                 </div>
               </div>
               <h2 v-if="offers?.length">Строительство</h2>
-              <button
-                type="button"
-                class="building"
-                v-for="o in offers"
-                :key="o.building"
-                :disabled="locked || busy || !!o.blocked"
-                @click="build(o.building)"
-              >
-                <component :is="catalog[o.building][0]" /><span
-                  >{{ catalog[o.building][1]
-                  }}<small>{{ o.blocked ? blocked[o.blocked] : catalog[o.building][2] }}</small></span
-                ><b>{{ amount(o.cost) }} <Coins /></b>
-              </button>
+              <div v-if="offers?.length" class="build-grid">
+                <button
+                  type="button"
+                  class="building"
+                  v-for="o in offers"
+                  :key="o.building"
+                  :disabled="locked || busy || !!o.blocked"
+                  :title="
+                    o.blocked
+                      ? blocked[o.blocked]
+                      : `${catalog[o.building][1]} — ${catalog[o.building][2]}`
+                  "
+                  @click="build(o.building)"
+                >
+                  <component :is="catalog[o.building][0]" :size="19" /><span
+                    >{{ catalog[o.building][1]
+                    }}<small>{{ o.blocked ? blocked[o.blocked] : catalog[o.building][2] }}</small></span
+                  ><b>{{ amount(o.cost) }} <Coins :size="12" /></b>
+                </button>
+              </div>
             </template>
             <template v-else>
               <h2 v-if="!current.ruin">{{ current.ownerName ?? "Свободная земля" }}</h2>
@@ -960,6 +988,22 @@ const offers = computed(() => current.value?.offers?.filter((o) => o.blocked !==
         </div>
       </div>
     </ProvinceSheet>
+    <nav v-show="!full" class="bottom-dock" aria-label="Разделы игры">
+      <button
+        v-for="t in tabs"
+        :key="t"
+        type="button"
+        :aria-pressed="tab === t"
+        @click="
+          section = '';
+          tab = t;
+        "
+      >
+        <component :is="tabIcons[t] ?? Globe" :size="19" :stroke-width="1.8" />
+        <span>{{ t }}</span>
+        <i v-if="t === 'Мир' && unreadChat" class="unread-dot" aria-hidden="true" />
+      </button>
+    </nav>
   </main>
   <div class="loading" v-else>
     {{ error || "Открываем карту…" }}

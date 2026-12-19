@@ -77,7 +77,7 @@ function draw() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   // Ocean or parchment backdrop
-  ctx.fillStyle = props.waterMode === "landlocked" ? "#d5ceb9" : "#133d4b";
+  ctx.fillStyle = props.waterMode === "landlocked" ? "#dfd8c5" : "#c4dde3";
   ctx.fillRect(0, 0, w, h);
 
   const m = props.map;
@@ -90,7 +90,7 @@ function draw() {
 
   // Subtle sea grid lines
   if (props.waterMode !== "landlocked") {
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.strokeStyle = "rgba(24, 48, 59, 0.06)";
     ctx.lineWidth = 1 / scale;
     const step = 160;
     const startX = Math.floor((minX - 400) / step) * step;
@@ -111,7 +111,7 @@ function draw() {
 
   // Soft coastal shadow
   if (props.waterMode !== "landlocked") {
-    ctx.fillStyle = "rgba(9, 34, 42, 0.35)";
+    ctx.fillStyle = "rgba(24, 48, 59, 0.14)";
     for (const p of m.provinces) {
       if (p.polygon.length < 3) continue;
       ctx.beginPath();
@@ -137,14 +137,14 @@ function draw() {
     ctx.closePath();
 
     if (p.terrain === "hills") {
-      ctx.fillStyle = "#d5c7a3";
+      ctx.fillStyle = "#dfd4b8";
     } else if (p.terrain === "coast") {
-      ctx.fillStyle = "#e8dfc5";
+      ctx.fillStyle = "#f4eedc";
     } else {
-      ctx.fillStyle = "#dfd6bc";
+      ctx.fillStyle = "#eee6d1";
     }
     ctx.fill();
-    ctx.strokeStyle = "rgba(56, 48, 34, 0.32)";
+    ctx.strokeStyle = "rgba(38, 56, 64, 0.32)";
     ctx.lineWidth = Math.max(0.9, 1.2 / scale);
     ctx.stroke();
 
@@ -335,10 +335,10 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   min-height: 0;
-  border-radius: var(--r-md);
+  border-radius: var(--r-lg);
   overflow: hidden;
   border: 1px solid var(--line);
-  background: #133d4b;
+  background: #c4dde3;
 }
 canvas {
   display: block;
@@ -393,14 +393,15 @@ canvas:active {
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px 14px;
-  padding: 7px 12px;
-  border-radius: var(--r-sm);
-  background: rgba(11, 36, 47, 0.84);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(249, 246, 238, 0.94);
   backdrop-filter: blur(8px);
-  color: rgba(246, 242, 231, 0.94);
+  color: var(--ink);
   font-size: 11.5px;
   font-weight: 500;
-  border: 1px solid rgba(227, 186, 97, 0.25);
+  border: 1px solid rgba(24, 48, 59, 0.14);
+  box-shadow: 0 4px 14px rgba(24, 48, 59, 0.1);
 }
 .preview-legend span {
   display: inline-flex;

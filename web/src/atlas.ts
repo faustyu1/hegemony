@@ -188,7 +188,7 @@ export function atlas(state: State) {
     paths.set(p.id, path);
     regions.push({ p, path, radius });
   }
-  const tones = ["#a5be8e", "#aec89c", "#bbca95", "#a9c49a", "#becd9b"];
+  const tones = ["#efe7d1", "#ebe2ca", "#f3ecd8", "#e8dfc7", "#ede5ce"];
   function paint(
     c: Pen,
     x: number,
@@ -203,11 +203,11 @@ export function atlas(state: State) {
     c.lineJoin = "round";
     c.lineCap = "round";
     for (const [weight, color] of [
-      [38, "#69c5bc12"],
-      [22, "#79e5ce22"],
-      [12, "#abe0c344"],
-      [6, "#133b43"],
-      [3.5, "#eddba9"],
+      [34, "rgba(104, 152, 166, 0.14)"],
+      [18, "rgba(255, 255, 255, 0.34)"],
+      [8, "rgba(255, 255, 255, 0.52)"],
+      [3.6, "#31474f"],
+      [1.8, "#f7f1e1"],
     ] as const) {
       c.lineWidth = weight;
       c.strokeStyle = color;
@@ -223,37 +223,37 @@ export function atlas(state: State) {
       c.fillStyle =
         custom ??
         (p.ruin
-          ? "#a4aaa2"
+          ? "#cbc5ba"
           : (p.ownerColor ??
             (p.modifier === "grand_hub"
-              ? "#e8d284"
+              ? "#f0d993"
               : p.terrain === "hills"
-                ? "#bcba94"
+                ? "#e0d5b8"
                 : p.modifier === "chernozem"
-                  ? "#daca83"
+                  ? "#e4dfaf"
                   : tones[p.id % tones.length])));
       c.fill(path);
-      c.strokeStyle = "#4b6854";
-      c.lineWidth = Math.min(1.55, 2.1 / scale);
+      c.strokeStyle = "rgba(42, 58, 64, 0.34)";
+      c.lineWidth = Math.min(1.4, 1.8 / scale);
       c.stroke(path);
       if (!p.ruin && detail > 0) {
         c.save();
         c.clip(path);
-        c.globalAlpha = detail;
+        c.globalAlpha = detail * 0.92;
         drawTerrain(c, p, scale);
         c.restore();
       }
     }
     c.lineJoin = "round";
     c.lineCap = "round";
-    c.strokeStyle = "#173636";
-    c.lineWidth = Math.max(2.5 / scale, Math.min(4.6, 7 / scale));
+    c.strokeStyle = "#263c44";
+    c.lineWidth = Math.max(2.2 / scale, Math.min(4.2, 6 / scale));
     c.stroke(frontiers);
-    c.strokeStyle = "#447b89";
-    c.lineWidth = Math.min(3.8, 6 / scale);
+    c.strokeStyle = "#5c9eb3";
+    c.lineWidth = Math.min(3.6, 5.5 / scale);
     c.stroke(water);
-    c.lineWidth = Math.min(1.8, 3.8 / scale);
-    c.strokeStyle = "#86c8cc";
+    c.lineWidth = Math.min(1.6, 3.2 / scale);
+    c.strokeStyle = "#9ad0df";
     c.stroke(water);
   }
   return { paint, paths, left, top, width, height, crossings };

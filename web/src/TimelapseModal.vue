@@ -78,7 +78,7 @@ function draw() {
     canvas.height = Math.round(h * dpr);
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#14424f";
+  ctx.fillStyle = "#c4dde3";
   ctx.fillRect(0, 0, w, h);
 
   const scale = Math.min(w / bounds.width, h / bounds.height);
@@ -98,9 +98,9 @@ function draw() {
       ctx.lineTo(p.polygon[j].x, p.polygon[j].y);
     }
     ctx.closePath();
-    ctx.fillStyle = oid > 0 ? (cmap[String(oid)]?.color ?? "#889") : "#b5c69d";
+    ctx.fillStyle = oid > 0 ? (cmap[String(oid)]?.color ?? "#889") : "#eee6d1";
     ctx.fill();
-    ctx.strokeStyle = "#163b42";
+    ctx.strokeStyle = "rgba(38, 56, 64, 0.36)";
     ctx.lineWidth = Math.max(0.8, 1.4 / scale);
     ctx.stroke();
   }
@@ -240,9 +240,9 @@ onUnmounted(() => {
   box-shadow: 0 24px 64px rgba(4, 16, 22, 0.52);
 }
 .tl-head {
-  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
-  color: var(--paper);
-  border-bottom: 1px solid rgba(227, 186, 97, 0.34);
+  background: var(--pill);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
   padding: 14px 20px;
   display: flex;
   align-items: center;
@@ -255,16 +255,17 @@ onUnmounted(() => {
 .tl-head p {
   margin: 2px 0 0;
   font-size: 13px;
-  color: var(--gold);
+  color: var(--amber);
   font-weight: 600;
 }
 .tl-close {
-  width: 38px;
-  height: 38px;
-  min-height: 38px;
-  border-radius: 8px;
-  background: #ffffff18;
-  color: var(--paper);
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  border-radius: 50%;
+  background: #ece7da;
+  border: 1px solid var(--line);
+  color: var(--ink);
 }
 .tl-stage {
   position: relative;

@@ -425,7 +425,7 @@ async function submit() {
 <style scoped>
 .creator-shell {
   min-height: 100dvh;
-  background: var(--paper);
+  background: linear-gradient(180deg, #ddecef 0%, #f1ece0 260px, #f4efe3 100%);
   color: var(--ink);
   display: flex;
   flex-direction: column;
@@ -435,12 +435,13 @@ async function submit() {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 56px;
+  height: 60px;
   padding: 0 clamp(14px, 4vw, 36px);
-  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
-  color: var(--paper);
-  border-bottom: 1px solid rgba(227, 186, 97, 0.28);
-  box-shadow: 0 4px 18px rgba(4, 16, 22, 0.28);
+  background: rgba(248, 245, 236, 0.92);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 2px 12px rgba(24, 48, 59, 0.06);
   position: sticky;
   top: 0;
   z-index: 20;
@@ -451,10 +452,15 @@ async function submit() {
   gap: 10px;
   min-width: 0;
 }
+.bar-left :deep(.brand-mark) {
+  background: var(--ink);
+  border-radius: 8px;
+  padding: 3px;
+}
 .bar-left h1 {
   margin: 0;
   font: 600 clamp(17px, 2.2vw, 21px) / 1.15 var(--serif);
-  color: var(--paper);
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -463,25 +469,25 @@ async function submit() {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 34px;
-  min-height: 34px;
-  padding: 0 11px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 13px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(227, 186, 97, 0.24);
-  color: var(--paper);
+  background: #ece7da;
+  border: 1px solid var(--line);
+  color: var(--ink);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
 }
 .bar-back:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: #faf7f0;
 }
 .bar-sep {
   width: 1px;
   height: 20px;
-  background: rgba(246, 242, 231, 0.18);
+  background: var(--line);
   flex-shrink: 0;
 }
 .icon-heading {

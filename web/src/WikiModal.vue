@@ -731,14 +731,14 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
 }
 
 .wiki-head {
-  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
-  color: var(--paper);
-  padding: 15px 20px;
+  background: var(--pill);
+  color: var(--ink);
+  padding: 16px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  border-bottom: 1px solid rgba(227, 186, 97, 0.34);
+  border-bottom: 1px solid var(--line);
 }
 
 .wiki-title {
@@ -748,7 +748,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
 }
 
 .wiki-title svg {
-  color: var(--gold);
+  color: var(--amber);
   flex-shrink: 0;
 }
 
@@ -760,21 +760,22 @@ onUnmounted(() => window.removeEventListener("keydown", onKey));
 .wiki-title p {
   margin: 2px 0 0;
   font-size: 13px;
-  color: #d7ebe3b8;
+  color: var(--muted);
 }
 
 .wiki-close {
-  width: 40px;
-  height: 40px;
-  min-height: 40px;
-  border-radius: 10px;
-  color: var(--paper);
-  background: #ffffff14;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  border-radius: 50%;
+  color: var(--ink);
+  background: #ece7da;
+  border: 1px solid var(--line);
   transition: background 0.15s;
 }
 
 .wiki-close:hover {
-  background: #ffffff28;
+  background: #e1dac8;
 }
 
 .wiki-layout {

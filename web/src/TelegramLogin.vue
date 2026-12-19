@@ -119,8 +119,8 @@ onUnmounted(() => {
   display: grid;
   align-items: center;
   padding: clamp(24px, 7vw, 108px);
-  background: var(--deep);
-  color: var(--paper);
+  background: #c4dde3;
+  color: var(--ink);
   overflow: hidden;
 }
 .hero-map-bg {
@@ -128,7 +128,7 @@ onUnmounted(() => {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  opacity: 0.72;
+  opacity: 0.96;
 }
 .hero-map-bg :deep(.preview-stage) {
   height: 100%;
@@ -142,8 +142,8 @@ onUnmounted(() => {
   z-index: 1;
   pointer-events: none;
   background-image:
-    linear-gradient(rgba(227, 186, 97, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(227, 186, 97, 0.05) 1px, transparent 1px);
+    linear-gradient(rgba(24, 48, 59, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(24, 48, 59, 0.05) 1px, transparent 1px);
   background-size: 96px 96px;
 }
 .hero-scrim {
@@ -154,15 +154,15 @@ onUnmounted(() => {
   background:
     radial-gradient(
       circle at 18% 50%,
-      rgba(11, 36, 47, 0.94) 0%,
-      rgba(11, 36, 47, 0.72) 48%,
-      rgba(11, 36, 47, 0.22) 100%
+      rgba(246, 242, 232, 0.92) 0%,
+      rgba(246, 242, 232, 0.68) 44%,
+      rgba(246, 242, 232, 0.12) 100%
     ),
     linear-gradient(
       90deg,
-      rgba(11, 36, 47, 0.96) 10%,
-      rgba(11, 36, 47, 0.68) 48%,
-      rgba(11, 36, 47, 0.16) 92%
+      rgba(246, 242, 232, 0.96) 8%,
+      rgba(246, 242, 232, 0.72) 44%,
+      rgba(246, 242, 232, 0.06) 86%
     );
 }
 .hero-content {
@@ -174,35 +174,42 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 16px;
-  color: var(--gold);
+  color: var(--ink);
+}
+.seal :deep(.brand-mark) {
+  background: var(--ink);
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: var(--shadow-pill);
 }
 .seal-rule {
   height: 1px;
   width: 96px;
-  background: linear-gradient(90deg, rgba(227, 186, 97, 0.7), transparent);
+  background: linear-gradient(90deg, rgba(24, 48, 59, 0.38), transparent);
 }
 h1 {
   font: 600 clamp(40px, 6.2vw, 70px) / 1.08 var(--serif);
   letter-spacing: -0.03em;
   margin: 18px 0 14px;
-  color: var(--paper);
+  color: var(--ink);
 }
 .invite-card {
   margin: 18px 0 8px;
   padding: 14px 16px;
   border-radius: var(--r-md);
-  background: rgba(11, 36, 47, 0.88);
-  border: 1px solid rgba(227, 186, 97, 0.42);
+  background: var(--pill);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-pill);
 }
 .invite-label {
   font-size: 12.5px;
-  color: var(--gold);
-  font-weight: 500;
+  color: var(--amber);
+  font-weight: 600;
 }
 .invite-name {
   font: 600 20px / 1.3 var(--serif);
   margin: 4px 0 8px;
-  color: var(--paper);
+  color: var(--ink);
 }
 .invite-meta {
   display: flex;
@@ -210,7 +217,7 @@ h1 {
   gap: 8px 16px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: rgba(246, 242, 231, 0.86);
+  color: var(--muted);
 }
 .invite-meta span {
   display: inline-flex;
@@ -218,7 +225,7 @@ h1 {
   gap: 5px;
 }
 p:not([role]) {
-  color: rgba(246, 242, 231, 0.9);
+  color: #2f4954;
 }
 p {
   font-size: clamp(16px, 1.5vw, 18px);
@@ -227,9 +234,9 @@ p {
   margin: 10px 0 28px;
 }
 p[role="alert"] {
-  background: rgba(158, 50, 41, 0.24);
-  border: 1px solid rgba(235, 130, 118, 0.45);
-  color: #fdebe8;
+  background: #fdf2f0;
+  border: 1px solid #e2b4ae;
+  color: var(--crimson);
   padding: 10px 14px;
   border-radius: var(--r-sm);
 }
@@ -242,35 +249,37 @@ a {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 13px 22px;
+  padding: 13px 24px;
   min-height: 48px;
-  color: var(--deep);
+  color: var(--paper);
   font-weight: 600;
   font-size: 15.5px;
-  background: var(--gold);
-  border-radius: var(--r-md);
+  background: var(--ink);
+  border-radius: 999px;
   text-decoration: none;
+  box-shadow: var(--shadow-pill);
   transition: background 0.15s;
 }
 a:hover {
-  background: #ecc875;
+  background: #234351;
 }
 .wiki-link {
-  padding: 13px 20px;
+  padding: 13px 22px;
   min-height: 48px;
-  border-radius: var(--r-md);
-  border: 1px solid rgba(246, 242, 231, 0.3);
-  background: rgba(11, 36, 47, 0.72);
-  color: var(--paper);
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--pill);
+  color: var(--ink);
   font-weight: 600;
   font-size: 15px;
+  box-shadow: var(--shadow-pill);
   transition:
     background 0.15s,
     border-color 0.15s;
 }
 .wiki-link:hover {
-  background: rgba(20, 62, 79, 0.9);
-  border-color: rgba(227, 186, 97, 0.65);
+  background: #fffdf7;
+  border-color: var(--ink);
 }
 @media (max-width: 680px) {
   .landfall {
@@ -280,9 +289,9 @@ a:hover {
   .hero-scrim {
     background: linear-gradient(
       0deg,
-      rgba(11, 36, 47, 0.97) 22%,
-      rgba(11, 36, 47, 0.84) 56%,
-      rgba(11, 36, 47, 0.25) 95%
+      rgba(246, 242, 232, 0.96) 22%,
+      rgba(246, 242, 232, 0.86) 54%,
+      rgba(246, 242, 232, 0.18) 92%
     );
   }
   a,

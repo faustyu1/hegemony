@@ -790,7 +790,7 @@ onMounted(async () => {
 <style scoped>
 .hub-shell {
   min-height: 100dvh;
-  background: var(--paper);
+  background: linear-gradient(180deg, #ddecef 0%, #f1ece0 280px, #f4efe3 100%);
   color: var(--ink);
 }
 .hub-bar {
@@ -798,12 +798,13 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 56px;
+  height: 60px;
   padding: 0 clamp(14px, 4vw, 36px);
-  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
-  color: var(--paper);
-  border-bottom: 1px solid rgba(227, 186, 97, 0.28);
-  box-shadow: 0 4px 18px rgba(4, 16, 22, 0.28);
+  background: rgba(248, 245, 236, 0.92);
+  backdrop-filter: blur(10px);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 2px 12px rgba(24, 48, 59, 0.06);
   position: sticky;
   top: 0;
   z-index: 20;
@@ -811,35 +812,40 @@ onMounted(async () => {
 .hub-dock {
   display: inline-flex;
   align-items: center;
-  background: #08202a;
-  border: 1px solid #ffffff1c;
+  background: #ece7da;
+  border: 1px solid var(--line);
   border-radius: 999px;
-  padding: 2px;
+  padding: 3px;
   gap: 2px;
 }
 .hub-dock button {
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
   padding: 0;
   border-radius: 50%;
-  color: #d4e6e2;
+  color: var(--ink);
   transition:
     background 0.14s,
     color 0.14s;
 }
 .hub-dock button:hover {
-  background: #ffffff1a;
-  color: var(--paper);
+  background: #faf7f0;
 }
 .hub-dock button.gold {
-  color: var(--gold);
+  color: var(--amber);
 }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   font: 600 22px / 1 var(--serif);
+  color: var(--ink);
+}
+.brand :deep(.brand-mark) {
+  background: var(--ink);
+  border-radius: 9px;
+  padding: 3px;
 }
 .brand-icon {
   color: var(--gold);
@@ -1190,10 +1196,10 @@ onMounted(async () => {
   overflow: hidden;
 }
 .admin-head {
-  background: linear-gradient(180deg, #103240 0%, var(--deep) 100%);
-  color: var(--paper);
-  border-bottom: 1px solid rgba(227, 186, 97, 0.34);
-  padding: 14px 18px;
+  background: var(--pill);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+  padding: 15px 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1210,7 +1216,7 @@ onMounted(async () => {
 .admin-title p {
   margin: 4px 0 0;
   font-size: 13px;
-  color: rgba(250, 248, 239, 0.78);
+  color: var(--muted);
 }
 .admin-head-actions {
   display: flex;
@@ -1220,22 +1226,23 @@ onMounted(async () => {
 .admin-classic-link {
   display: inline-flex;
   align-items: center;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 8px;
-  background: var(--gold);
-  color: var(--ink);
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
   text-decoration: none;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 .admin-close {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--paper);
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
+  border-radius: 50%;
+  background: #ece7da;
+  border: 1px solid var(--line);
+  color: var(--ink);
 }
 .admin-body {
   padding: 16px 20px;
@@ -1497,27 +1504,28 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
-  padding: 3px 12px 3px 4px;
+  min-height: 38px;
+  padding: 3px 13px 3px 4px;
   border-radius: 999px;
-  background: #0b2631;
-  border: 1px solid #f4c96844;
-  color: var(--paper);
+  background: var(--pill);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 8px rgba(24, 48, 59, 0.08);
+  color: var(--ink);
   font-size: 13px;
   font-weight: 600;
 }
 .profile-chip:hover {
-  border-color: var(--gold);
-  background: #103240;
+  border-color: var(--ink);
+  background: #fffdf7;
 }
 .chip-avatar {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   overflow: hidden;
-  background: #1d5566;
-  color: var(--gold);
-  font: 700 12px var(--serif);
+  background: var(--ink);
+  color: #f4cc6c;
+  font: 700 12.5px var(--serif);
   display: grid;
   place-items: center;
 }
